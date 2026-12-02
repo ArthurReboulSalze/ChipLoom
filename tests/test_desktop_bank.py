@@ -396,15 +396,15 @@ class DropTests(BankCase):
         midi = self.directory / "tune.mid"
         midi.write_bytes(b"MThd")
         self.enter(window, file_mime(midi))
-        self.assertEqual(window.statusBar().currentMessage(), "MIDI import is planned for the next version.")
+        self.assertEqual(window.statusBar().currentMessage(), "ChipLoom does not read MIDI files: drop a MOD, an XM or a project.")
         with patch.object(window, "open_document") as opened:
             self.drop(window, file_mime(midi))
         opened.assert_not_called()
-        self.assertEqual(window.statusBar().currentMessage(), "MIDI import is planned for the next version.")
+        self.assertEqual(window.statusBar().currentMessage(), "ChipLoom does not read MIDI files: drop a MOD, an XM or a project.")
         self.assertEqual(window.document.path, other)
         window.set_language("fr")
         window.window_drop(midi)
-        self.assertEqual(window.statusBar().currentMessage(), "L'import MIDI est prévu pour la prochaine version.")
+        self.assertEqual(window.statusBar().currentMessage(), "ChipLoom ne lit pas les fichiers MIDI : dépose un MOD, un XM ou un projet.")
         # the song sample list and the library tab leave an unknown file to the window
         self.assertFalse(self.enter(window.samples, file_mime(midi)).isAccepted())
         self.assertFalse(self.enter(self.browser, file_mime(midi)).isAccepted())

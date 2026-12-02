@@ -14,7 +14,7 @@
 - desktop_editing.py      undoable edits, Edit mode, undo/redo, agent changes saved to disk.
 - desktop_collab.py       the window's side of the live session (desktop_live holds the session itself).
 - desktop_bank.py         the Bank menu and the active bank, Auto-play, adding song samples to the bank.
-- desktop_drops.py        files dropped on the window (open a module, the MIDI hook) and the drag hints.
+- desktop_drops.py        files dropped on the window (open a module, the MIDI notice) and the drag hints.
 
 Panels and helpers that take the window as an argument live in the other desktop_*.py modules (pattern grid,
 playback engine, live bridge, sample workshop, sample library, create, instruments, orders, jam, widgets...).

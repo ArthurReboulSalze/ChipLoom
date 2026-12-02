@@ -4,8 +4,8 @@
 sample_id) for a bank entry dragged from the library tab, or None. `DropMixin` (mixed into `TrackerWindow`) handles
 drops anywhere on the window that has no dedicated target (the pattern grid, the header, the LIBRARY panel...): a
 module opens exactly like File → Open (`open_document`: the unsaved-changes prompt, the recent files, the live
-session), a MIDI file goes to `midi_dropped`, the small hook where a MIDI import will plug in (for now it says the
-import is planned). `drag_hint(kind)` shows what a drop will do in the status bar and `drag_hint_done()` restores the
+session), a MIDI file goes to `midi_dropped`, which tells the owner that ChipLoom does not read MIDI (the tool stays a
+tracker). `drag_hint(kind)` shows what a drop will do in the status bar and `drag_hint_done()` restores the
 last message; the dedicated targets (`desktop_samples.SampleBrowser`, `desktop_bank.SongSampleList`) use them too.
 Relies on: window.open_document, window.message, window._show_message, window.statusBar and window.t.
 """
@@ -17,10 +17,10 @@ from pathlib import Path
 MODULE_SUFFIXES = (".mod", ".xm", ".json")
 MIDI_SUFFIXES = (".mid", ".midi")
 BANK_MIME = "application/x-chiploom-bank-entry"
-MIDI_PLANNED = "MIDI import is planned for the next version."
+MIDI_NOTICE = "ChipLoom does not read MIDI files: drop a MOD, an XM or a project."
 HINTS = {"open": "Drop to open", "bank": "Drop to choose samples for the bank", "wav": "Drop to add this WAV to the bank",
          "song": "Drop to choose samples for the song", "entry": "Drop to insert the bank entry here",
-         "midi": MIDI_PLANNED}
+         "midi": MIDI_NOTICE}
 
 
 def drop_kind(mime) -> tuple[str, object] | None:
@@ -53,12 +53,12 @@ class DropMixin:
         self._show_message()
 
     def midi_dropped(self, path: Path):
-        """The MIDI import hook: a future import dialog opens here; until then the owner is told it is planned."""
-        self.message(MIDI_PLANNED)
+        """A MIDI file is not a module: say so and open nothing."""
+        self.message(MIDI_NOTICE)
         return None
 
     def window_drop(self, path: Path) -> bool:
-        """A file dropped where no dedicated target took it: open a module, announce the MIDI plan."""
+        """A file dropped where no dedicated target took it: open a module, say that MIDI is not read."""
         suffix = Path(path).suffix.lower()
         if suffix in MIDI_SUFFIXES:
             self.midi_dropped(Path(path))
@@ -95,4 +95,4 @@ class DropMixin:
             event.ignore()
 
 
-__all__ = ["BANK_MIME", "HINTS", "MIDI_PLANNED", "MIDI_SUFFIXES", "MODULE_SUFFIXES", "DropMixin", "drop_kind"]
+__all__ = ["BANK_MIME", "HINTS", "MIDI_NOTICE", "MIDI_SUFFIXES", "MODULE_SUFFIXES", "DropMixin", "drop_kind"]

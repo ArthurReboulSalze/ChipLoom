@@ -126,7 +126,7 @@ While a file is dragged over the window, the status bar says what dropping it wi
 - Dropped on the **Sample library** tab, the same file opens the slot chooser to **add samples to the bank**; a `.wav` opens the add sheet.
 - Dropped on the **Song samples** list, it opens the slot chooser with a second action, **Insert into song**: the checked rows enter the bank (an entry already there is reused) and the song takes them from the bank at the chosen slot (the first free one, or a given slot and the ones after it; occupied slots are confirmed first) as one undoable edit. The song's sample mode applies.
 - A bank entry dragged from the library list onto the **Song samples** list is inserted into the slot under the pointer.
-- A `.mid` or `.midi` file shows *MIDI import is planned for the next version.*; the import itself comes after 0.9.
+- A `.mid` or `.midi` file opens nothing: ChipLoom is a tracker tool and does not read MIDI; the status bar says so.
 
 ### Live collaboration with the agent
 
