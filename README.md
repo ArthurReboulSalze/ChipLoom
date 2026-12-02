@@ -81,7 +81,7 @@ Musical brief → Agent → JSON score + local samples → Validate → MOD
 
 <p align="center"><em>Version 0.8.1 on Windows: an eight-channel MOD in the tracker, with the sound workshop below it. The song is Pixel Rush, arranged on eight channels for this screenshot (channels 5 to 8 echo channels 1 to 4).</em></p>
 
-**No embedded model and no model-weight training.** Your agent provides the composition decisions; ChipLoom provides the musical tools. An optional, tested **MCP adapter** (`chiploom mcp`) wraps the command line for clients that prefer that protocol; it is driven by the official Python MCP SDK in a smoke test but has not been tried in a model-driven session with an application, and agents with a terminal can simply use the CLI. This is an independent project, unaffiliated with OpenAI or Nous Research. [Architecture and MCP status →](docs/ARCHITECTURE.md)
+**No embedded model.** Your agent provides the composition decisions; ChipLoom provides the musical tools. An experimental `dataset build` command prepares your own modules as training text for a local phrase model you would train yourself; ChipLoom ships no weights and trains nothing. An optional, tested **MCP adapter** (`chiploom mcp`) wraps the command line for clients that prefer that protocol; it is driven by the official Python MCP SDK in a smoke test but has not been tried in a model-driven session with an application, and agents with a terminal can simply use the CLI. This is an independent project, unaffiliated with OpenAI or Nous Research. [Architecture and MCP status →](docs/ARCHITECTURE.md)
 
 ## Get started
 

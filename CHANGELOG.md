@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `dataset build`: local training text for a phrase model from modules the owner supplies. `phrases` writes a song as text that means the same thing in every song (roles instead of sample slots, heard pitches instead of written notes, the common detune of a song removed), in windows of rows with the window before as context; repeats are dropped, copies of one song are clustered, and whole clusters are held out for validation and test. The printed summary holds counts and sizes only; the dataset stays on the machine that built it. Standard library only: ChipLoom still trains nothing.
+- MIDI import is no longer planned: ChipLoom stays a tracker tool. A MIDI file dropped on the window says so instead of announcing an import.
+
 ## 0.9.0 — 2026-10-29
 
 - Created loops no longer click when a note retriggers them: the `start` recipe parameter (`wave`, `draw`) set to `"zero"` starts the loop on its rising zero crossing, and every tool that creates a sound sets it (a pulse bass in eighth notes buzzed, since each new note jumped to a full-level first byte). Recipes already stored, such as the published demos, keep their bytes.

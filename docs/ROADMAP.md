@@ -1,6 +1,6 @@
 # ChipLoom roadmap
 
-Updated 29 October 2026, after the 0.9.0 release. Earlier planning notes (translated from the original French) are kept in
+Updated 2 December 2026: MIDI import dropped, local phrase model started. Earlier planning notes (translated from the original French) are kept in
 [docs/history](history/).
 
 ## 0.7.0: compose together
@@ -55,7 +55,34 @@ the owner's ear is no longer the first check.
 
 ## After 0.9
 
-These are proposals. Each still needs the owner's agreement.
+On 2 December 2026 the owner set the next direction: a phrase model trained locally on trackers. He also
+dropped the MIDI import planned in October: ChipLoom stays a tracker tool. The numbered items below are
+proposals; each still needs the owner's agreement.
+
+### Local phrase model (decided by the owner, in progress)
+
+A small language model adapted on the owner's machine to write tracker phrases. It proposes; the agent and
+the owner listen and choose. It never composes on its own, and the core never depends on it.
+
+- **Base.** SmolLM3-3B (text only, Apache 2.0) adapted with LoRA on ChipLoom phrase text. No model
+  pretrained on modules exists, published music models are MIDI-based and lose tracker effects, and the
+  grid is already text. A small Transformer trained from scratch on the same data is the control that
+  tells whether the base helps: studies of adapted language models show better format compliance, not
+  better music.
+- **Data.** The corpus is supplied by the owner (thousands of modules for a real run). The dataset and the
+  weights stay on the machine that built them; ChipLoom publishes the tooling only.
+- **Step 1, data: done.** `phrases` writes a song as text that means the same thing in every song (a role
+  for each sample slot, the heard pitch for each written note) and `dataset build` turns modules into
+  examples, drops repeats and holds whole songs out for the test. Measured on the owner's 54 reference
+  modules: 49 readable, 2,826 examples of about 2,900 characters, and 99% of note starts on a measured
+  pitch or an anchored drum.
+- **Step 2, training.** A separate environment (PyTorch, the base weights), the tokenizer measured on
+  phrase text, a 500-step benchmark for the real speed, then a first run of one night at most.
+- **Step 3, use.** "Propose four basses for these rows" from a window of a project: every phrase passes
+  `lint` and an originality check against the corpus, then arrives as a proposal in the Agent tab.
+- **Step 4, judgment.** Blind listening: the agent alone against the agent with the model.
+
+### Proposals
 
 1. **Musical intelligence.** A `variations` command that writes several versions of a section from one
    brief for A/B listening; a taste profile built from feedback, placed comments, A/B choices and
@@ -64,16 +91,7 @@ These are proposals. Each still needs the owner's agreement.
    bridge) with durations and densities measured on the owner's references.
 2. **XM in the window.** An `instrument_envelope` patch operation and an envelope editor, panning and
    relative note on the sample card, and the row count of a new pattern.
-3. **MIDI import** (agreed with the owner for the release after 0.9). Read a Standard MIDI File with the
-   standard library: ticks quantized to a chosen row grid, tempo to speed/BPM, each instrument spread
-   over as many channels as its polyphony (or chords turned into `0xy` arpeggios), velocity to the volume
-   column or `Cxx`, note ends to key offs or cuts, channel 10 drums mapped by note to kick, snare and hats,
-   notes outside a MOD's three octaves transposed with a warning. At import the owner picks a bank sample
-   or a recipe per instrument, proposed by role from the General MIDI program, and the measured tuning of
-   each sample is corrected so written C sounds C. The result is an ordinary project the agent reads and
-   reworks in the live session. `import-midi FILE --map ...` and an MCP tool for agents. Importing someone
-   else's song reproduces it: fine for private work, never a source for published compositions.
-4. **Effect styles** (proposed by the owner for after 0.9). A library of effect gestures applied to a
+3. **Effect styles** (proposed by the owner for after 0.9). A library of effect gestures applied to a
    selection: level (fade in/out, rhythmic gate, accents, tremolo), echo (the note repeated quieter a few
    rows later, same or free channel), pitch (slide into a note, fall-off, vibrato that widens, kick pitch
    drop), rhythm (retrigger rolls that speed up before a downbeat, stutter, hard cuts), timbre (sample
@@ -86,7 +104,7 @@ These are proposals. Each still needs the owner's agreement.
    echo on a sparse lead), `report` names the styles a song uses, and the window only calls the same core.
    Presets measured on the owner's references (which effect sequences recur and with what settings:
    effect gestures, never notes).
-5. **Starter banks** (proposed by the owner for after 0.9), so a new user has a usable bank without their
+4. **Starter banks** (proposed by the owner for after 0.9), so a new user has a usable bank without their
    own modules. (a) A base bank generated by ChipLoom recipes (drums, pulse and triangle basses and leads,
    drawn cycles, several variants each): no rights question, tuned together, roles and names filled in.
    (b) A small bundled bank of CC0 or public-domain samples only, each with its licence, source and author
@@ -94,9 +112,7 @@ These are proposals. Each still needs the owner's agreement.
    fetched only when the user asks, checked against a digest, imported with measured roles and tuning;
    candidates to verify licence by licence (single-cycle waveform sets such as AKWF, CC0 packs on
    Freesound and OpenGameArt). Never a pack whose licence forbids redistribution or is unclear.
-6. **Publishing.** Upload the package to PyPI (an owner action) and keep attaching the Windows and Linux
+5. **Publishing.** Upload the package to PyPI (an owner action) and keep attaching the Windows and Linux
    builds to GitHub releases.
-7. **macOS.** Not tested yet: window, real-time audio and a standalone build.
-8. **Richer XM.** Multi-sample instruments, the rest of the XM effect set, then IT.
-9. **Local phrase model** (see the October study in the history folder), only if the agent with
-   references, variations and the taste profile proves insufficient.
+6. **macOS.** Not tested yet: window, real-time audio and a standalone build.
+7. **Richer XM.** Multi-sample instruments, the rest of the XM effect set, then IT.

@@ -469,6 +469,24 @@ def build_parser() -> argparse.ArgumentParser:
     norms_parser.add_argument("--details", action="store_true",
                               help="Also list per-module measures with file names (local use only; do not publish).")
     norms_parser.add_argument("--output", type=Path, help="Also write the JSON to this file.")
+    dataset_parser = commands.add_parser("dataset", help="Training text for a local phrase model, from modules the "
+                                                         "owner supplies; the result stays on this machine.")
+    dataset_commands = dataset_parser.add_subparsers(dest="dataset_command", required=True)
+    dataset_build = dataset_commands.add_parser("build", help="Read MOD/XM files, folders or ZIPs and write "
+                                                              "train/validation/test examples to a folder.")
+    dataset_build.add_argument("sources", type=Path, nargs="+")
+    dataset_build.add_argument("--output", type=Path, required=True, help="New folder for the dataset.")
+    dataset_build.add_argument("--rows", type=int, default=32, help="Rows per window (default 32).")
+    dataset_build.add_argument("--variants", type=int, default=2,
+                               help="Channel orders written per window (default 2).")
+    dataset_build.add_argument("--min-rows", type=int, default=8, help="Shortest window written (default 8 rows).")
+    dataset_build.add_argument("--min-notes", type=int, default=4, help="Fewest note starts in a window (default 4).")
+    dataset_build.add_argument("--test-percent", type=float, default=5.0,
+                               help="Share of songs held out for the test (default 5).")
+    dataset_build.add_argument("--validation-percent", type=float, default=5.0,
+                               help="Share of songs held out for validation (default 5).")
+    dataset_build.add_argument("--seed", type=int, default=0, help="Seed of the split and of the channel orders.")
+    dataset_build.add_argument("--overwrite", action="store_true", help="Rebuild a dataset already in --output.")
     lint = commands.add_parser("lint", help="List cells whose effect does nothing, or not what the score suggests "
                                             "(FastTracker II / ProTracker rules along the playback timeline).")
     lint.add_argument("source", type=Path)
@@ -720,6 +738,13 @@ def main(argv: list[str] | None = None) -> int:
             if args.output:
                 project.write_json(args.output, result)
                 result = {**result, "output": str(args.output.resolve())}
+        elif args.command == "dataset":
+            from .dataset import build
+            result = {"ok": True, **build(args.sources, args.output, rows=args.rows, variants=args.variants,
+                                          min_rows=args.min_rows, min_notes=args.min_notes,
+                                          test_percent=args.test_percent,
+                                          validation_percent=args.validation_percent, seed=args.seed,
+                                          overwrite=args.overwrite)}
         elif args.command == "lint":
             from .lint import lint
             result = {"ok": True, **lint(load(args.source))}

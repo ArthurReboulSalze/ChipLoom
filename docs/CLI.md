@@ -16,6 +16,7 @@ Use `chiploom` after editable installation, or `python -m tracker4agents` from t
 | `preview` | Strict MOD or JSON | New portable HTML/media directory |
 | `analyze` | Reference MOD or ZIP | Read-only aggregate report; broader than editable profile |
 | `norms` | Reference MOD/XM files, folders or ZIPs | Articulation norms: arpeggio runs, note lengths and endings, rests, density; percentiles only |
+| `dataset` | MOD/XM files, folders or ZIPs the owner supplies | Local training text for a phrase model: examples per window, repeats dropped, whole songs held out; the printed summary holds counts only |
 | `lint` | Project, MOD or XM | Cells whose effect does nothing, or not what the score suggests, with the reason |
 | `report` | Project or MOD | Measurements of the played score: density, ranges, gaps, repetition, estimated key |
 | `compare` | Two projects or MODs | New directory with a blind A/B listening page |
@@ -658,6 +659,58 @@ python -m tracker4agents feedback exports/song/v1.project.json --text "Bass is t
 
 `feedback` copies a project to a **new** `.json` file with an entry appended to `metadata.feedback`: `{"text", "rating", "source", "version", "recorded_at"}`. `--rating` is an integer 1–5 and optional, `--source` defaults to `owner`, `--version` should match the label you gave the version you asked about. Text is limited to 2000 characters without control characters. `--pattern N` (with `--row`, `--rows`, `--channel`, `--channels`) ties the note to a block of the score and adds `place` to the entry. Feedback is recorded, not interpreted; it does not change the score or any model.
 
+## Phrase model data (dataset)
+
+```sh
+python -m tracker4agents dataset build path/to/modules path/to/pack.zip --output exports/dataset-name [--rows 32] \
+  [--variants 2] [--min-rows 8] [--min-notes 4] [--test-percent 5] [--validation-percent 5] [--seed 0] [--overwrite]
+```
+
+`dataset build` prepares modules **the owner supplies** as training text for a local phrase model. It reads every MOD and XM in the given files, folders (recursive) and ZIP archives that the importer accepts, and writes a folder that stays on this machine: the examples hold the notes of the songs. ChipLoom trains nothing; the command needs the standard library only.
+
+**Phrase text.** A cell names a sample slot and a written note, and both are private to a song. Phrase text replaces them along the playback timeline:
+
+- the instrument is the slot's role from the usage study (`kick`, `bass`, `lead` ...), numbered in order of first appearance in the text (`lead1`, `lead2`);
+- the note is the heard pitch (`C-4` is middle C in a MOD and an XM alike) for a sample whose pitch is measured, after removing the detune the samples of the song share; a percussion sample is anchored (its usual note is written `C-4`); a melodic sample without a measurable pitch keeps its written notes;
+- the effect and the XM volume column are kept, except `Bxx`, `Dxx`, `E6x` (where the song goes next) and `E0x` (the Amiga filter).
+
+One event per line under a channel header: `ROW [NOTE] [INSTRUMENT] [vVV] [EEE]`, decimal row, empty fields left out, empty rows not written. A note without a label plays the last instrument of the channel and keeps its volume, as in a tracker.
+
+```text
+xm 8ch
+before rows 0-31 of 64 speed 4 bpm 125
+ch1: kick1 snare1
+00 C-4 kick1
+04 C-4 snare1
+ch2: bass1
+00 G-2 bass1
+06 ===
+now rows 32-63 of 64 speed 4 bpm 125
+ch2: bass1
+32 E-2 bass1 v30
+38 === A04
+ch1: kick1
+32 C-4 kick1
+end
+```
+
+(The six other channels, which would each appear as a header line, are left out of this illustration.)
+
+**Examples.** The played rows of each order are cut into windows of `--rows` rows aligned on the pattern. Each window gives one example: `prompt` (format, the window played before in the channel order of the song, or `start`, then the `now` line) and `completion` (the channels of the window, then `end`). The channels of the completion are written in `--variants` different orders, so each channel is learned both alone and knowing the others. Windows under `--min-rows` rows or `--min-notes` note starts are context only.
+
+**Repeats and held-out songs.** A pair (window before, window) already written is dropped, in the same song or another. Songs that share a fifth of their windows by rhythm and intervals, whatever their samples and key, are copies of one another and form one cluster; whole clusters are held out for `test.jsonl` and `validation.jsonl` (at least one each from three clusters up), chosen by a hash of the content and `--seed`.
+
+The folder holds `train.jsonl`, `validation.jsonl`, `test.jsonl` (one JSON object per line: `id`, `song`, `format`, `channels`, `rows`, `prompt`, `completion`), `manifest.json` (file name, digest, cluster and split of every song) and `summary.json`. The command prints the summary (`chiploom.dataset.v1`), which names no file and holds no note:
+
+- `modules`: `read`, `skipped` by error code (plus `duplicate_file`, `too_large`), `formats`, `seconds_per_module`;
+- `songs`: `clusters` and the number of songs per split;
+- `windows`: `total`, `kept`, `too_short`, `too_few_notes`, `repeated`, `per_song`;
+- `examples`: counts per split, `per_song`, `characters` (percentiles), `characters_largest`, `characters_total` and `estimated_tokens`, a planning range of 1.7 to 2.5 characters per token until the tokenizer of the base model measures it;
+- `notes`: `tuned_share`, `anchored_share`, `assumed_share` (melodic samples without a measurable pitch), `between_notes_share` (note starts on a sample more than 25 cents off the pitch grid of its song), `folded` (notes moved by octaves into `C-0`..`B-9`), `effects_dropped`;
+- `held_out`: windows of the held-out songs, and how many also occur in the training songs.
+
+Errors: `DATASET_INPUT` (a missing source, nothing readable), `DATASET_OUTPUT` (the output is a file, a non-empty folder that holds no dataset, or a dataset without `--overwrite`; an unrelated folder is never overwritten), `DATASET_OPTION` (an option out of range). `PHRASE_TEXT` is raised by the Python API (`phrases.parse_block`) on a malformed phrase line.
+
 ## Live sessions
 
 `live` lets an agent compose together with the owner. A **session** is a project open in the ChipLoom window, or hosted headless by `chiploom live serve`. The agent's commands talk to it through a localhost server, so edits appear in the window immediately, can be undone there, and are listed in a journal that records who made them.
@@ -878,6 +931,7 @@ A position prefix such as `ops[1] (set): ` or `Pattern 0, row 00: ` is kept and 
 | Live: editing | `LIVE_CONFLICT`, `LIVE_BASE` (invalid `--base`), `LIVE_AUTHOR`, `LIVE_LABEL`, `LIVE_PARAMS`, `LIVE_PROPOSAL`, `LIVE_TAKE`, `LIVE_SYNC_FORMAT` (`live sync` across formats or channel counts), `LIVE_SYNC_PLAN` (a planned sync patch the session would refuse) |
 | Live: window | `LIVE_NO_WINDOW`, `LIVE_OPEN`, `LIVE_REQUEST`, `LIVE_SAVE_PATH`, `LIVE_CONTEXT`, `LIVE_ERROR` |
 | Live: browser studio | `LIVE_WEB_OFF` (the studio is turned off for the session), `LIVE_WEB_AUTH` (this browser has not joined, or its cookie expired), `LIVE_CSRF`, `LIVE_LAN` (the LAN listener could not start), `LIVE_RENDER` (invalid preview request), `LIVE_RENDER_UNAVAILABLE` (no renderer), `LIVE_BUSY` (another preview is rendering) |
+| Phrase model data | `DATASET_INPUT`, `DATASET_OUTPUT`, `DATASET_OPTION`, `PHRASE_TEXT` (see [Phrase model data](#phrase-model-data-dataset)); `NORMS_INPUT` for `norms` |
 | Generic fallbacks | `VALIDATION`, `RUNTIME_ERROR`, `ERROR`; `FEEDBACK_INVALID` (feedback text or rating) |
 | MCP adapter only | `TIMEOUT` (a command ran over 600 seconds), `CLI_ERROR` (the command printed something that was not JSON), `INVALID_ARGUMENTS` (tool arguments that do not match the tool's schema) |
 

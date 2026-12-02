@@ -65,4 +65,4 @@ Windows desktop behavior has been tested with real decoded audio buffers and sil
 
 The strict MOD profile remains deliberately narrow. Reference variants are studied without silently changing their restart values, unsupported effects or signatures. XM/IT support requires separate profiles and data-model work.
 
-The repository contains sample recipes and aggregate reference studies, not an ML training pipeline. An agent can consult those studies during composition; this does not update model weights.
+The repository contains sample recipes and aggregate reference studies, not an ML training pipeline. An agent can consult those studies during composition; this does not update model weights. `dataset build` (`phrases.py`, `dataset.py`, standard library only) prepares modules the owner supplies as text for a local phrase model; training is outside the core, and neither the dataset nor weights belong in the repository.
