@@ -46,6 +46,7 @@ instead of crawling (the scripts cap their video memory to what is free).
   nothing is large because the base already copies and continues patterns well; that is what the numbers show, not
   that the music is good.
 - A night of 8 hours at the measured speed is about 42 million tokens. The training set held 96,000 tokens per module (two channel orders per window), so one night is one pass over about 440 modules, or about 870 with `--variants 1`. Two thousand modules are therefore four to five nights for a single pass (about half that with one variant). The validation loss had stopped improving by 300 to 500 steps here, which says little on two songs. Plan the corpus and the number of passes from your own `tokens.py` and `summary.json`.
-- The base alone already follows the format when the prompt shows it; adapting adds little there. In a first full
+- The base alone already follows the format when the prompt shows it; adapting adds little there. From an empty song
+  it writes nothing at all (every channel empty), so the adapted model is what makes songs from nothing possible. In a first full
   song (4 patterns, 4 channels) one channel answer in 32 had to be drawn again and none was left empty. That is
   format, not music: judge the songs by ear.
