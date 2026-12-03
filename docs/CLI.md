@@ -93,7 +93,11 @@ discovery files), else `exports/sample_library` under the working directory when
 plucks, chord and arpeggio waves, pads, noise textures, effects) with readable names and roles, every pitched
 sound tuned so written C sounds C (basses an octave lower), and 5 palettes (`Classic 4ch`, `Soft 4ch`,
 `Cracktro 8ch`, `Dark 6ch`, `Chip Pop 6ch`). It is built on first use under the ChipLoom home
-(`banks/starter`); nothing is downloaded and no third-party sample is involved. The window and the agent
+(`banks/starter`); nothing is downloaded and no third-party sample is involved. `samples bank --console`
+builds a second generated bank, the **console bank**: 29 sounds made the way 8-bit console and handheld
+sound chips make them (pulse waves at 12.5, 25, 50 and 75 %, a 16-level stair triangle, 32-step waves of 16
+and 32 levels, shift-register noise) and 4 palettes. They follow published descriptions of the chips; they
+are neither recordings nor an emulation. The window and the agent
 therefore work on the same bank, and `live status` reports it as `bank`.
 
 ```sh
@@ -120,10 +124,11 @@ python -m tracker4agents samples edit SMP-0012 --semitones 12 --cents -15   # tu
 
 **One sample at a time.**
 
-- `samples bank [--set PATH | --new PATH | --starter [PATH]]` shows the active bank (`library`, `source`:
+- `samples bank [--set PATH | --new PATH | --starter [PATH] | --console [PATH]]` shows the active bank (`library`, `source`:
   `environment`, `chosen`, `default` or `starter`, `entries`, `recent`), makes another bank folder active
   (it must hold a bank or be empty), creates an empty bank there and makes it active, or builds the
-  starter bank (at its default place without PATH) and makes it active.
+  starter bank or the console bank (at its default place, `banks/starter` or `banks/console`, without PATH)
+  and makes it active.
 - `samples slots SONG` lists the non-empty slots of a MOD, XM or JSON project: name, frames, bits,
   loop, `volume`, the `role` and `role_confidence` scored by `usage.study` from how the song plays the
   slot, `tuning` (below) and `in_bank` (the ID of the entry that already holds this sample, or null).
@@ -495,7 +500,9 @@ Songs made **only with created samples** are a mode for when the owner asks for 
 | `wave` | `shape` (`pulse`, `triangle`, `saw`, `sine`, `noise`; required); `frequency` (30–2000, 261.625565); `cycles` (1–64, automatic); `duty` (0.05–0.95, 0.5; pulse only); `length` (64–65534, even, 2048), `smooth` (0–0.95, 0), `binary` (false) and `seed` (0–2³²−1, 0), noise only; `peak` (0.01–1, 0.88) | Clean looped chip wave, the whole sample looping; or a looped noise buffer. Parameters that do not apply to the shape are rejected |
 | `kick`, `snare`, `hat`, `kick_hat`, `snare_hat` | `duration` (0.01–1.5 s; 0.24, 0.19, 0.048, 0.24, 0.19), `peak`, `seed`, `drive` (0–1, 0) | One-shot drums; the `_hat` forms add a hat tick on top. `drive` is a soft saturation that raises the RMS level of a short hit (0.3 suits matching a sample bank); omitted, the sound is unchanged |
 | `pluck` | `duration` (0.36), `frequency`, `duty` (0.1–0.9, 0.32), `peak`, `seed`, `drive` | One-shot plucked tone with a baked decay |
-| `draw` | `points` (4–256 values in −1…1, required), `cycles` (16), `frequency`, `peak` | Your own looped wave |
+| `draw` | `points` (4–256 values in −1…1, required), `cycles` (16), `frequency`, `peak`, `hold` (false) | Your own looped wave |
+
+`hold` (`draw` only): the points are stair steps instead of a line drawn between them, the way chips with 4-bit or 5-bit waves play them. Each byte is the mean of the steps over its own time slot, so the edges do not fold back as noise. `register` (`wave`, shape `noise`): `"long"` is the noise of a 15-bit shift register (32,767 bits before it repeats), `"short"` repeats every 93 bits (a metallic buzz; `length` must be an even multiple of 93); the default `"none"` keeps the seeded noise. The seed does not apply to register noise.
 
 `start` (`wave` and `draw` only): `"zero"` starts the loop on its rising zero crossing, so a note that retriggers the sample does not jump to a full-level first byte (that jump is heard as a click, a buzz on fast repeats); `"peak"`, the default of a recipe without the key, keeps the bytes earlier versions built. ChipLoom's tools (`synth add`, `synth palette`, the `recipe_sample` operation, the window's Create tab, the starter bank) add `"start": "zero"` to every looped sound they create; recipes already stored in projects are unchanged.
 

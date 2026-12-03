@@ -2,8 +2,10 @@
 adding a song sample to the bank, and drag and drop between the bank and the song.
 
 `BankMixin` (mixed into `TrackerWindow`):
-- `_build_bank_menu(menu)`: Bank → Open bank…, New bank…, New starter bank…, Recent banks, Open bank folder.
-- `open_bank(path)`, `choose_bank()`, `new_bank()`, `new_starter_bank()`, `open_bank_folder()`: the active bank is
+- `_build_bank_menu(menu)`: Bank → Open bank…, New bank…, New starter bank…, New console bank…, Recent banks, Open
+  bank folder.
+- `open_bank(path)`, `choose_bank()`, `new_bank()`, `new_starter_bank()`, `new_console_bank()`,
+  `create_generated_bank(kind, path)`, `open_bank_folder()`: the active bank is
   shared with the agent through `sample_intake.set_active_library`; `bank_changed()` refreshes what shows it.
   `initial_library(window)` picks the bank opened at start and `ensure_bank(path)` builds the starter bank
   (`starter_bank.build`) when it is the active one and missing.
@@ -178,6 +180,7 @@ class BankMixin:
         self._menu_action(menu, "Open bank…", self.choose_bank)
         self._menu_action(menu, "New bank…", self.new_bank)
         self._menu_action(menu, "New starter bank…", self.new_starter_bank)
+        self._menu_action(menu, "New console bank…", self.new_console_bank)
         self.recent_banks_menu = self._bind(menu.addMenu(""), "Recent banks", "setTitle")
         menu.addSeparator()
         self._menu_action(menu, "Open bank folder", self.open_bank_folder)
@@ -239,24 +242,34 @@ class BankMixin:
 
     def new_starter_bank(self):
         """Generate the ChipLoom starter bank (recipe sounds and palettes) in a folder and make it active."""
-        default = sample_intake.starter_path()
+        self._ask_generated_bank("starter", "Choose a new or empty folder for the starter bank")
+
+    def new_console_bank(self):
+        """Generate the console bank (sounds in the manner of 8-bit console chips) and make it active."""
+        self._ask_generated_bank("console", "Choose a new or empty folder for the console bank")
+
+    def _ask_generated_bank(self, kind: str, question: str):
+        default = sample_intake.generated_path(kind)
         start = default if not default.exists() else self.bank_path().parent
-        folder = QFileDialog.getExistingDirectory(self, self.t("Choose a new or empty folder for the starter bank"),
-                                                  str(start), options=QFileDialog.Option.DontUseNativeDialog)
+        folder = QFileDialog.getExistingDirectory(self, self.t(question), str(start),
+                                                  options=QFileDialog.Option.DontUseNativeDialog)
         if folder:
-            self.create_starter_bank(Path(folder))
+            self.create_generated_bank(kind, Path(folder))
 
     def create_starter_bank(self, path: Path) -> bool:
-        from .starter_bank import build
+        return self.create_generated_bank("starter", path)
+
+    def create_generated_bank(self, kind: str, path: Path) -> bool:
+        from . import console_bank, starter_bank
         path = Path(path)
         try:
-            result = build(path)
+            result = {"starter": starter_bank, "console": console_bank}[kind].build(path)
         except (ValidationError, OSError) as exc:
-            self.message("Cannot build the starter bank here: {detail}", True, detail=exc)
+            self.message("Cannot build the bank here: {detail}", True, detail=exc)
             return False
         if not self.open_bank(path):
             return False
-        self.message("Starter bank built: {count} sounds and {palettes} palettes in {path}", count=result["entries"],
+        self.message("Bank built: {count} sounds and {palettes} palettes in {path}", count=result["entries"],
                      palettes=result["palettes"], path=str(path))
         return True
 

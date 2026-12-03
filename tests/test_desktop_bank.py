@@ -155,6 +155,16 @@ class ActiveBankTests(BankCase):
         self.assertEqual(self.browser.palettes.bank.palettes()["total"], 5)
         self.assertIn("62", window.statusBar().currentMessage())
         self.assertFalse(window.create_starter_bank(target))      # not twice into the same folder
+        console = self.directory / "console here"
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CHIPLOOM_BANK", None)
+            with patch("tracker4agents.desktop_bank.QFileDialog.getExistingDirectory", return_value=str(console)) as ask:
+                window.new_console_bank()
+            self.assertEqual(Path(ask.call_args.args[2]), sample_intake.generated_path("console"))
+            self.assertEqual(sample_intake.active_library(), console.resolve())
+            self.assertEqual(len(self.bank_entries_of(console)), 29)
+            self.assertTrue(window.open_bank(target))
+            self.wait_until(lambda: not self.browser._loading and self.browser.palettes.bank.palettes()["total"] == 5)
         panel = self.browser.palettes
         window.sample_tabs.setCurrentIndex(1)
         self.browser.show_page(1)

@@ -51,7 +51,7 @@ def from_recipe(name: str, recipe: dict, volume: int = 40, finetune: int = 0) ->
     kind = recipe.get("type")
     if kind == "wave":
         return _wave_sample(name, recipe, volume, finetune)
-    allowed = {"type", "seed", "peak", "duration", "frequency", "cycles", "points", "duty", "drive", "start"}
+    allowed = {"type", "seed", "peak", "duration", "frequency", "cycles", "points", "duty", "drive", "start", "hold"}
     extra = set(recipe) - allowed
     if extra:
         raise ValidationError(f"Unknown recipe parameters {sorted(extra)} for type {kind!r}; allowed: {sorted(allowed)}.",
@@ -74,8 +74,14 @@ def from_recipe(name: str, recipe: dict, volume: int = 40, finetune: int = 0) ->
         if not 4 <= frames <= 65_534:
             raise ValidationError("The drawn wave would be longer than 65534 bytes; use fewer cycles or a higher "
                                   "frequency.", "RECIPE_INVALID")
+        hold = recipe.get("hold", False)
+        if type(hold) is not bool:
+            raise _bad(f"hold must be true or false, got {hold!r}.")
         values = []
         for index in range(frames):
+            if hold:
+                values.append(_stair_average(points, index * cycles / frames, (index + 1) * cycles / frames))
+                continue
             position = (index * cycles / frames % 1) * len(points)
             left = int(position)
             blend = position - left
@@ -83,6 +89,8 @@ def from_recipe(name: str, recipe: dict, volume: int = 40, finetune: int = 0) ->
         if _start(recipe):
             values = start_at_zero(values)
     elif kind in {"kick", "snare", "hat", "kick_hat", "snare_hat", "pluck"}:
+        if "hold" in recipe:
+            raise _bad("hold only applies to a drawn wave.")
         default_duration = {"kick": 0.24, "snare": 0.19, "hat": 0.048,
                             "kick_hat": 0.24, "snare_hat": 0.19, "pluck": 0.36}[kind]
         duration = number(recipe.get("duration", default_duration), "duration", 0.01, 1.5)
@@ -137,13 +145,15 @@ def from_recipe(name: str, recipe: dict, volume: int = 40, finetune: int = 0) ->
 DEFAULT_FREQUENCY = 261.625565
 WAVE_SHAPES = ("pulse", "triangle", "saw", "sine", "noise")
 AUTO_TUNING_CENTS = 2.0
+REGISTER_TAPS = {"long": 1, "short": 6}   # the bit xored with bit 0: a 32767-bit or a 93-bit sequence
+REGISTER_PERIOD = {"long": 32767, "short": 93}
 _WAVE_COMMON = {"type", "shape", "peak", "start"}
 _WAVE_ALLOWED = {
     "pulse": _WAVE_COMMON | {"frequency", "cycles", "duty"},
     "triangle": _WAVE_COMMON | {"frequency", "cycles"},
     "saw": _WAVE_COMMON | {"frequency", "cycles"},
     "sine": _WAVE_COMMON | {"frequency", "cycles"},
-    "noise": _WAVE_COMMON | {"seed", "length", "smooth", "binary"},
+    "noise": _WAVE_COMMON | {"seed", "length", "smooth", "binary", "register"},
 }
 
 
@@ -260,7 +270,36 @@ def start_at_zero(values: list[float]) -> list[float]:
     return values[start:] + values[:start]
 
 
+def _stair_average(points: list[float], start: float, end: float) -> float:
+    """Mean of the held steps over a byte's time slot (start and end in cycles). A byte inside a step is the
+    step's level, one across an edge blends the two: without it the stairs fold back as off-pitch noise."""
+    count = len(points)
+    start, end = start * count, end * count
+    total, position = 0.0, start
+    while end - position > 1e-9:
+        step = math.floor(position + 1e-9)
+        edge = min(end, step + 1.0)
+        total += (edge - position) * points[step % count]
+        position = edge
+    return total / (end - start)
+
+
+def register_bits(kind: str, count: int) -> list[float]:
+    """`count` bits (as -1 or 1) of a 15-bit linear feedback shift register loaded with 1: bit 0 xor bit 1 goes
+    back in for "long" (32767 bits before it repeats), bit 0 xor bit 6 for "short" (93 bits: a metallic, almost
+    pitched buzz). It is the noise generator published for 8-bit console sound chips."""
+    tap, state, bits = REGISTER_TAPS[kind], 1, []
+    for _ in range(count):
+        bits.append(1.0 if state & 1 else -1.0)
+        feedback = (state ^ (state >> tap)) & 1
+        state = (state >> 1) | (feedback << 14)
+    return bits
+
+
 def _noise_values(recipe: dict) -> list[float]:
+    register = recipe.get("register", "none")
+    if register not in ("none", *REGISTER_TAPS):
+        raise _bad(f"Wave recipe: register must be none, long or short, got {register!r}.")
     length = _wave_integer(recipe, "length", 2048, 64, 65_534)
     if length % 2:
         raise _bad(f"Wave recipe: length must be even, got {length}.")
@@ -270,6 +309,13 @@ def _noise_values(recipe: dict) -> list[float]:
         raise _bad(f"Wave recipe: binary must be true or false, got {binary!r}.")
     if binary and smooth:
         raise _bad("Wave recipe: binary noise cannot be smoothed; remove smooth or binary.")
+    if register != "none":   # the bits are always the same: a seed has no effect on them
+        if binary or smooth:
+            raise _bad("Wave recipe: register noise is already 1-bit; remove smooth or binary.")
+        if length % REGISTER_PERIOD["short"] and register == "short":
+            raise _bad(f"Wave recipe: short register noise repeats every {REGISTER_PERIOD['short']} bits, so its "
+                       f"length must be an even multiple of that, got {length}.")
+        return register_bits(register, length)
     seed = _wave_integer(recipe, "seed", 0, 0, 2**32 - 1)
     rng = random.Random(seed)
     values = [rng.uniform(-1, 1) for _ in range(length)]
@@ -371,6 +417,10 @@ def recipe_types() -> list[dict]:
                               applies_to=["noise"]),
              "binary": _param("boolean", default=False, applies_to=["noise"],
                               description="1-bit noise (every byte at full height): the loudest, harshest texture."),
+             "register": _param("choice", default="none", choices=["none", "long", "short"], applies_to=["noise"],
+                                description="Shift-register noise, the kind 8-bit console chips make: long is a "
+                                            "hiss, short (93 bits) a metallic buzz whose length must be an even "
+                                            "multiple of 93. The seed does not apply."),
              "seed": {**_SEED, "applies_to": ["noise"]},
              "peak": _PEAK}},
         {"type": "kick", **_percussion("Low pitch-dropping thump with a click.", 0.24)},
@@ -388,5 +438,8 @@ def recipe_types() -> list[dict]:
          "purpose": "Your own looped wave from 4 to 256 points between -1 and 1 (hand-drawn timbres).",
          "parameters": {"points": _param("array", -1, 1, None, "4 to 256 values along one cycle.", required=True),
                         "cycles": _param("integer", 1, 64, 16, "Cycles in the loop."),
+                        "hold": _param("boolean", default=False,
+                                       description="Keep each point for its whole slot instead of gliding to the "
+                                                   "next: the stair steps of 4-bit wave chips."),
                         "frequency": _FREQ, "peak": _PEAK}},
     ]

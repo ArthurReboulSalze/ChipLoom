@@ -42,9 +42,14 @@ def _home() -> Path:
     return live_home()
 
 
+def generated_path(kind: str) -> Path:
+    """The default place of a generated bank (`starter` or `console`) under the ChipLoom home."""
+    return (_home() / "banks" / kind).resolve()
+
+
 def starter_path() -> Path:
     """Where the generated starter bank lives when no other bank was chosen."""
-    return (_home() / "banks" / "starter").resolve()
+    return generated_path("starter")
 
 
 def ensure_active_bank() -> Path:

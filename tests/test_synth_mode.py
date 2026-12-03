@@ -136,6 +136,39 @@ class WaveTests(unittest.TestCase):
         self.assertTrue(all(sample.recipe for sample in copper.samples))
         self.assertEqual(xm.encode(copper), (ROOT / "docs/listen/media/copper_skies.xm").read_bytes())
 
+    def test_stair_waves_and_shift_register_noise(self):
+        points = [1 - abs(2 * (index + 0.5) / 32 - 1) * 2 for index in range(32)]
+        stairs = {"type": "draw", "points": points, "frequency": 130.812783, "cycles": 16, "start": "zero"}
+        glide = synth.from_recipe("Glide", stairs)
+        held = synth.from_recipe("Held", {**stairs, "hold": True})
+        self.assertEqual(len(held.pcm), len(glide.pcm))
+        self.assertNotEqual(held.pcm, glide.pcm)
+        levels = [0.5, -0.5, 1, -1]                              # at 60 Hz a step lasts 35 bytes: flat treads
+        pcm = synth.from_recipe("Slow", {"type": "draw", "points": levels, "frequency": 60, "cycles": 1,
+                                         "hold": True}).pcm
+        treads = {value for value in pcm if pcm.count(value) > 20}
+        self.assertEqual(len(treads), 4)
+        self.assertLessEqual(len(set(pcm)), 8)                   # 4 levels and at most a blended byte per edge
+        bits = synth.register_bits("short", 186)
+        self.assertEqual(bits[:93], bits[93:])
+        self.assertNotEqual(bits[:31], bits[31:62])              # the 93-bit sequence, not a shorter one
+        whole = synth.register_bits("long", 32767)
+        self.assertEqual((whole.count(1.0), whole.count(-1.0)), (16384, 16383))
+        short = synth.from_recipe("Buzz", {"type": "wave", "shape": "noise", "register": "short", "length": 186})
+        self.assertEqual(len(short.pcm), 186)
+        self.assertEqual(synth.from_recipe("Long", {"type": "wave", "shape": "noise", "register": "long"}).pcm,
+                         synth.from_recipe("Long", {"type": "wave", "shape": "noise", "register": "long"}).pcm)
+        plain = {"type": "wave", "shape": "noise", "length": 2048, "seed": 5}
+        self.assertEqual(synth.from_recipe("Plain", plain).pcm,
+                         synth.from_recipe("Plain", {**plain, "register": "none"}).pcm)
+        for bad in ({"register": "short", "length": 200}, {"register": "long", "binary": True},
+                    {"register": "long", "smooth": 0.5}, {"register": "other"}):
+            with self.assertRaises(ValidationError) as caught:
+                synth.from_recipe("Bad", {"type": "wave", "shape": "noise", **bad})
+            self.assertEqual(caught.exception.code, "RECIPE_INVALID")
+        with self.assertRaises(ValidationError):
+            synth.from_recipe("Bad", {"type": "kick", "hold": True})
+
     def test_recipe_catalog_names_only_accepted_parameters(self):
         types = {item["type"]: item for item in synth.recipe_types()}
         self.assertEqual(set(types), {"wave", "kick", "snare", "hat", "kick_hat", "snare_hat", "pluck", "draw"})
@@ -143,7 +176,7 @@ class WaveTests(unittest.TestCase):
             for name, details in item["parameters"].items():
                 self.assertIn("kind", details)
                 self.assertIn(name, {"shape", "frequency", "cycles", "duty", "length", "smooth", "binary", "seed", "peak",
-                                     "duration", "points", "drive"}, kind)
+                                     "duration", "points", "drive", "register", "hold"}, kind)
         sample = synth.from_recipe("p", {"type": "kick", "drive": 0.3})
         self.assertTrue(sample.pcm)
         self.assertNotEqual(sample.pcm, synth.from_recipe("p", {"type": "kick"}).pcm)
