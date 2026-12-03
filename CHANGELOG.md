@@ -6,6 +6,7 @@
 - Console bank (`samples bank --console`, the Bank menu, `samples_bank` `console`): 29 generated sounds in the manner of 8-bit console chips and 4 palettes, tuned like the starter bank. New recipe options: `hold` (a drawn wave as stair steps, averaged per byte) and `register` (15-bit shift-register noise, long or short).
 - Free bank (`samples bank --free`, the Bank menu, `samples_bank` `free`): 130 sounds and 5 palettes from two CC0 packs, Adventure Kid Waveforms and FreePats Synthesizer Percussion. ChipLoom ships neither: they are downloaded only with `--download` or a yes in the window, from pinned addresses, and refused unless size and SHA-256 match. Waves become tuned 8-bit loops; each drum is there for MOD and at 48 kHz for XM; the bank's `CREDITS.txt` names authors and licences.
 - FLAC files enter the bank like WAVs (`samples import-wav`, drag and drop), read by a standard-library decoder that checks the MD5 stored in the file.
+- Window: jumping to another place while the song plays shows that place at once. On a busy machine the slider and the followed order went back to the old position until the audio thread had caught up.
 - `phrases.write_block` and `phrases.sample_base` turn phrase text back into cells of a MOD or XM for a given bank palette, adapting what the format cannot hold and counting each change.
 - MIDI import is no longer planned: ChipLoom stays a tracker tool. A MIDI file dropped on the window says so instead of announcing an import.
 

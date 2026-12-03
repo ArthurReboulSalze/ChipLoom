@@ -239,9 +239,11 @@ class RealtimePlaybackTests(unittest.TestCase):
         window.toggle_play()
         self.pause(.3)
         window.seek_to(5000)
+        self.assertTrue(rt.wait_idle())
         self.pause(.2)
         self.assertTrue(4800 <= rt.position_ms() < 6500, rt.position_ms())
         window.orders.setCurrentIndex(4)
+        self.assertTrue(rt.wait_idle())
         self.pause(.2)
         self.assertEqual(self.heard()[1]["order"], 4)
         window.stop()
@@ -253,6 +255,28 @@ class RealtimePlaybackTests(unittest.TestCase):
         self.assertEqual(window.start_playback(), None)  # already playing: a live "play" request changes nothing
         self.assertTrue(rt.playing)
         window.cache.prepare.assert_not_called()
+
+    def test_a_seek_shows_its_target_while_the_audio_thread_is_busy(self):
+        window, rt = self.window, self.window.rt
+        window.toggle_play()
+        self.pause(.3)
+        original = desktop_playback.AudioCore.cmd_seek
+
+        def late(core, milliseconds):
+            time.sleep(.4)
+            original(core, milliseconds)
+
+        with patch.object(desktop_playback.AudioCore, "cmd_seek", late):
+            window.seek_to(5000)
+            shown = []
+            while rt.snapshot()["processed"] < rt._sent and len(shown) < 400:
+                shown.append(rt.position_ms())
+                self.pause(.01)
+            self.assertTrue(rt.wait_idle())
+        self.assertTrue(shown)
+        self.assertGreaterEqual(min(shown), 4800)      # never back at the old place (about 300 ms)
+        self.pause(.1)
+        self.assertTrue(4800 <= rt.position_ms() < 7000, rt.position_ms())
 
     # --- edits ---------------------------------------------------------------------------
     def test_an_edit_while_playing_reloads_the_engine_instantly_and_keeps_playing(self):

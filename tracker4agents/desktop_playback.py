@@ -649,8 +649,9 @@ class RealtimeTransport(QObject):
     def seek_ms(self, milliseconds: int):
         milliseconds = max(0, int(milliseconds))
         self._send("seek", milliseconds)
-        if not self._playing:
-            self._override = (milliseconds, self._sent)
+        # Playing or not, show the place asked for until the audio thread gets there: on a busy machine its last
+        # snapshot is still the old position, and the slider and the followed order would jump back to it.
+        self._override = (milliseconds, self._sent)
 
     # --- what is heard ---------------------------------------------------------------------
     def heard(self) -> tuple[int, dict | None]:
