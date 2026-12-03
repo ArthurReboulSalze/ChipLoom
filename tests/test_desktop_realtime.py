@@ -173,6 +173,16 @@ class RealtimePlaybackTests(unittest.TestCase):
     def heard(self):
         return self.window.rt.heard()
 
+    def synced_marker(self):
+        """Refresh the view and return the row heard then: the music moves on, so both reads around it must agree."""
+        for _ in range(50):
+            before = self.heard()[1]
+            self.window._sync_position()
+            after = self.heard()[1]
+            if before and after and (before["order"], before["row"]) == (after["order"], after["row"]):
+                return after
+        self.fail("The heard row changed during every refresh.")
+
     # --- streaming and position ------------------------------------------------------
     def test_play_streams_audio_and_the_view_follows_what_is_heard(self):
         window, rt = self.window, self.window.rt
@@ -193,8 +203,7 @@ class RealtimePlaybackTests(unittest.TestCase):
         self.assertTrue(0 < queued <= desktop_playback.buffer_frames(rt.latency_ms))
         self.assertLess(milliseconds, rt.rendered_frames * 1000 / RATE)
         self.assertGreater(window.seek.value(), 400)
-        window._sync_position()
-        _, marker = self.heard()
+        marker = self.synced_marker()
         self.assertEqual(window.pattern_model.playing_row, marker["row"])
         self.assertGreater(window.meter.buffer_count, 3)
         self.assertGreater(max(window.meter.raw_peaks), 0)
@@ -206,9 +215,8 @@ class RealtimePlaybackTests(unittest.TestCase):
         window.toggle_play()
         window.seek_to(round(next(entry["seconds"] for entry in window.plan["timeline"] if entry["order"] == 3) * 1000))
         self.pause(.5)
-        window._sync_position()
+        marker = self.synced_marker()
         self.assertEqual(window.current_order, 3)
-        _, marker = self.heard()
         self.assertEqual(marker["order"], 3)
         self.assertEqual(window.pattern_model.pattern, marker["pattern"])
         self.assertEqual(window.pattern_model.playing_row, marker["row"])
