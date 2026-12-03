@@ -6,7 +6,7 @@ import random
 import unittest
 
 from tracker4agents import phrases, xm
-from tracker4agents.model import Module, Pattern, Sample, ValidationError, cell
+from tracker4agents.model import Module, Pattern, Sample, ValidationError, cell, validate
 
 
 def cycle(frames: int, cycles: int = 1) -> tuple[int, ...]:
@@ -160,6 +160,61 @@ class TextTests(unittest.TestCase):
         song = phrases.song(module)
         self.assertEqual(song.sections[1].rows, list(range(64)))
         self.assertEqual(len(song.sections[1].channels[0]), 1)
+
+
+class BackToCellsTests(unittest.TestCase):
+    def test_a_melodic_channel_comes_back_as_it_was_written(self):
+        source = lead_and_drum()
+        song = phrases.song(source)
+        window = phrases.windows(song)[0]
+        text = phrases.block_text(0, window.channels[0], phrases.Labels(song.roles))
+        target = lead_and_drum()
+        target.patterns[0] = Pattern()
+        bases = {1: phrases.sample_base(target.samples[0], "lead", "mod")}
+        counts = phrases.write_block(target, 0, 0, phrases.parse_block(text), {"lead1": 1}, bases)
+        self.assertEqual(counts, {"cells": 8})
+        for row in range(32):
+            self.assertEqual(target.patterns[0].get(row, 0), source.patterns[0].get(row, 0), row)
+
+    def test_a_percussion_plays_at_its_own_rate_when_c4_is_written(self):
+        module = lead_and_drum()
+        module.patterns[0] = Pattern()
+        self.assertEqual(phrases.sample_base(module.samples[1], "snare", "mod"), 11)   # C-4 heard is MOD C-2
+        phrases.write_block(module, 0, 1, phrases.parse_block("ch2: snare1\n00 C-4 snare1\n04 D#4 snare1 C20"),
+                            {"snare1": 2}, {2: 11})
+        self.assertEqual(module.patterns[0].get(0, 1), cell("C-2", 2))
+        self.assertEqual(module.patterns[0].get(4, 1), cell("D#2", 2, "C20"))
+
+    def test_what_a_mod_cannot_hold_is_adapted_and_counted(self):
+        module = lead_and_drum()
+        module.patterns[0] = Pattern()
+        text = ("ch1: lead1\n00 C-9 lead1\n02 C-1 lead1 v30\n04 ===\n06 E-4 lead1 H05\n08 G-4 pad1\n"
+                "10 E-4\n12 === 037")
+        counts = phrases.write_block(module, 0, 0, phrases.parse_block(text), {"lead1": 1}, {1: 11})
+        pattern = module.patterns[0]
+        self.assertEqual(pattern.get(0, 0), cell("C-3", 1))             # C-9 is out of the three octaves: moved down
+        self.assertEqual(pattern.get(2, 0), cell("C-1", 1))             # moved up, the volume byte left out
+        self.assertEqual(pattern.get(4, 0), cell(None, 0, "C00"))       # a MOD has no key off: a cut
+        self.assertEqual(pattern.get(6, 0), cell("E-2", 1))             # H05 is an XM effect
+        self.assertEqual(pattern.get(8, 0), cell(None, 0))              # an instrument nobody gave: nothing written
+        self.assertEqual(pattern.get(10, 0), cell("E-2", 0))            # no label: the instrument of the lines above
+        self.assertEqual(pattern.get(12, 0), cell(None, 0, "037"))      # the key off is lost, its effect kept
+        self.assertEqual(counts["cells"], 6)
+        self.assertEqual((counts["volume_left_out"], counts["key_off_as_cut"], counts["effect_left_out"],
+                          counts["unknown_instrument"]), (1, 1, 1, 1))
+        self.assertGreaterEqual(counts["moved_by_octaves"], 2)
+        validate(module)
+
+    def test_an_xm_keeps_key_offs_and_volumes(self):
+        module = xm.blank("Back", channels=2)
+        module.samples[0] = looped(32)
+        counts = phrases.write_block(module, 0, 1, phrases.parse_block("ch2: lead1\n00 C-4 lead1 v40\n04 ===\n06 H05"),
+                                     {"lead1": 1}, {1: phrases.sample_base(module.samples[0], "lead", "xm")})
+        self.assertEqual(counts, {"cells": 3})
+        self.assertEqual(module.patterns[0].get(0, 1), cell("C-4", 1, "000", "xm", 0x40))
+        self.assertEqual(module.patterns[0].get(4, 1), cell("===", 0, "000", "xm"))
+        self.assertEqual(module.patterns[0].get(6, 1), cell(None, 0, "H05", "xm"))
+        validate(module)
 
 
 if __name__ == "__main__":

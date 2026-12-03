@@ -362,3 +362,74 @@ def skeleton(window: Window, minimum: int = 12) -> str | None:
         if line:
             parts.append(" ".join(line))
     return "|".join(sorted(parts)) if window.note_starts >= minimum else None
+
+
+# --- from phrase text back to cells -----------------------------------------------------------------
+
+def sample_base(sample, role: str | None, fmt: str = "mod") -> int:
+    """For a sample of a project, what is added to a written note (XM numbering, MOD C-1 being 37) to get its
+    heard pitch: the measured pitch of a melodic sample, the reference note for a percussion or an unpitched one
+    (`C-4` in phrase text then plays the sample at its own rate). The inverse of what `song` does to a reference."""
+    if role not in usage.PERCUSSION and sample.pcm:
+        hz = estimate_pitch(sample, fmt)["estimated_hz_at_c2"]
+        if hz:
+            return MIDDLE_C - REFERENCE_NOTE + round(12 * math.log2(hz / C4_HZ))
+    return MIDDLE_C - REFERENCE_NOTE
+
+
+def write_block(module: Module, pattern: int, channel: int, parsed: dict, slots: dict[str, int],
+                bases: dict[int, int]) -> dict:
+    """Put a parsed block (`parse_block`) into a channel of a pattern. `slots` gives the sample slot of each
+    instrument label and `bases` the `sample_base` of each slot. A note outside the range of the format is moved
+    by octaves, a MOD key off becomes a `C00` cut, an XM volume byte is left out of a MOD, and an effect the
+    format refuses is left out (the cell itself too if it still does not validate). Returns the counts of those
+    changes with the cells written; the caller validates the module."""
+    from .model import XM_NOTES, cell, validate_cell
+    xm = module.format == "xm"
+    target = module.patterns[pattern]
+    low, high = (1, 96) if xm else (37, 72)
+    counts: Counter = Counter()
+    current = 0   # the slot the lines above have named last: a note without a label plays it
+    for event in parsed["events"]:
+        slot = slots.get(event["label"], 0) if event["label"] else 0
+        if event["label"] and not slot:
+            counts["unknown_instrument"] += 1
+            continue
+        current = slot or current
+        note, effect, volume = None, event["effect"] or "000", event["volume"]
+        if event["note"] == KEY_OFF:
+            if xm:
+                note = XM_KEY_OFF_NAME
+            elif effect == "000":
+                effect = "C00"
+                counts["key_off_as_cut"] += 1
+        elif event["note"] is not None:
+            number = event["note"] - bases.get(current, MIDDLE_C - REFERENCE_NOTE)
+            while number < low:
+                number, counts["moved_by_octaves"] = number + 12, counts["moved_by_octaves"] + 1
+            while number > high:
+                number, counts["moved_by_octaves"] = number - 12, counts["moved_by_octaves"] + 1
+            note = XM_NOTES[number - 1] if xm else NOTES[number - 37]
+        if volume and not xm:
+            volume, counts["volume_left_out"] = 0, counts["volume_left_out"] + 1
+        value = None
+        for attempt in (effect, "000"):
+            try:
+                value = cell(note, slot, attempt, module.format, volume)
+                if xm:
+                    from .xm import validate_xm_cell
+                    validate_xm_cell(value, event["row"], channel, pattern, len(module.samples), len(module.orders),
+                                     module.channels, target.rows)
+                else:
+                    validate_cell(value, event["row"], channel, pattern, len(module.samples), len(module.orders),
+                                  module.channels, target.rows)
+                break
+            except ValidationError:
+                value = None
+                counts["effect_left_out"] += attempt != "000"
+        if value is None:
+            counts["cell_left_out"] += 1
+        elif value != EMPTY:
+            target.put(event["row"], channel, value)
+            counts["cells"] += 1
+    return dict(counts)

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - `dataset build`: local training text for a phrase model from modules the owner supplies. `phrases` writes a song as text that means the same thing in every song (roles instead of sample slots, heard pitches instead of written notes, the common detune of a song removed), in windows of rows with the window before as context; repeats are dropped, copies of one song are clustered, and whole clusters are held out for validation and test. The printed summary holds counts and sizes only; the dataset stays on the machine that built it. Standard library only: ChipLoom still trains nothing.
+- Console bank (`samples bank --console`, the Bank menu, `samples_bank` `console`): 29 generated sounds in the manner of 8-bit console chips and 4 palettes, tuned like the starter bank. New recipe options: `hold` (a drawn wave as stair steps, averaged per byte) and `register` (15-bit shift-register noise, long or short).
+- `phrases.write_block` and `phrases.sample_base` turn phrase text back into cells of a MOD or XM for a given bank palette, adapting what the format cannot hold and counting each change.
 - MIDI import is no longer planned: ChipLoom stays a tracker tool. A MIDI file dropped on the window says so instead of announcing an import.
 
 ## 0.9.0 — 2026-10-29

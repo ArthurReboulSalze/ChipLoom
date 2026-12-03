@@ -1,0 +1,7 @@
+# The training environment of the local phrase model. The ChipLoom core needs none of this.
+# PyTorch comes from its own index (CUDA 13 build), so install it first:
+#   uv pip install --index-url https://download.pytorch.org/whl/cu130 "torch==2.14.1+cu130"
+#   uv pip install -r training/requirements.txt
+transformers==5.25.1
+peft==0.22.0
+accelerate==1.16.0

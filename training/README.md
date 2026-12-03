@@ -1,0 +1,51 @@
+# Local phrase model: training
+
+An experiment outside the ChipLoom core. Nothing here is needed to compose, and the core never imports it. It
+adapts a small text model (SmolLM3-3B, Apache 2.0) to ChipLoom phrase text with LoRA, on the owner's machine, and
+measures what that brings. Weights and datasets stay on that machine and never enter the repository.
+
+## Set up
+
+A CUDA card, about 10 GB of disk (PyTorch about 3 GB, the base model 6.2 GB) and Python 3.11 or later:
+
+```sh
+python -m venv .venv-train          # or: uv venv .venv-train
+uv pip install --python .venv-train/Scripts/python.exe --index-url https://download.pytorch.org/whl/cu130 "torch==2.14.1+cu130"
+uv pip install --python .venv-train/Scripts/python.exe -r training/requirements.txt
+.venv-train/Scripts/hf.exe download HuggingFaceTB/SmolLM3-3B-Base --revision d78a42f79198603e614095753484a04c10c2b940 --include "*.json" --include "*.safetensors" --exclude "onnx/*" --local-dir exports/model/base/SmolLM3-3B-Base
+```
+
+The scripts read the model from its folder, do not contact the Hub while they work, and keep the Hub's compiled
+kernels off (`HF_HUB_OFFLINE`, `USE_HUB_KERNELS`; set either yourself to override). On a 24 GB card gradient
+checkpointing must stay on for batches of 4,096 tokens and more; without it the run stops with a clear message
+instead of crawling (the scripts cap their video memory to what is free).
+
+## Use
+
+1. `chiploom dataset build MODULES --output exports/dataset-name` turns modules you own into examples
+   (`docs/CLI.md`, "Phrase model data").
+2. `training/tokens.py DATASET --model BASE` counts the real tokens of the examples.
+3. `training/train.py DATASET --model BASE --output RUN --steps N` trains the adapter; `--scratch` trains a small
+   Transformer from nothing on the same data as a control. `log.jsonl` and `summary.json` hold the speed and the losses.
+4. `training/evaluate.py DATASET --model BASE --adapter RUN/adapter --scratch RUN2/scratch` compares them on songs the
+   training never saw.
+5. `training/sample.py` asks a model to write one channel of held-out windows and checks the format of its answers.
+6. `training/write.py` lets a model write a short song from nothing into a validated project.
+
+## First measurements (3 December 2026, RTX 3090, 49 reference modules, 2,606 training examples)
+
+| | Base alone | Base + LoRA (500 steps) | Small model from nothing |
+| --- | --- | --- | --- |
+| Loss on 2 held-out test songs, per completion token | 0.338 | 0.217 | 0.702 (best of 3,000 steps) |
+| Valid channel answers out of 16, held-out songs (`sample.py`) | 15 | 16 | 10 |
+| Training speed | — | 1,446 tokens/s | about 57,000 tokens/s |
+| Training time | — | 40 min for 3.5 million tokens | about 13 min |
+
+- These 49 songs are far too few to learn style: the control model learned them by heart (training loss 0.06, rising
+  validation loss), and the two held-out songs are not a basis for a fine ranking. The gap between the base and
+  nothing is large because the base already copies and continues patterns well; that is what the numbers show, not
+  that the music is good.
+- A night of 8 hours at the measured speed is about 42 million tokens. The training set held 96,000 tokens per module (two channel orders per window), so one night is one pass over about 440 modules, or about 870 with `--variants 1`. Two thousand modules are therefore four to five nights for a single pass (about half that with one variant). The validation loss had stopped improving by 300 to 500 steps here, which says little on two songs. Plan the corpus and the number of passes from your own `tokens.py` and `summary.json`.
+- The base alone already follows the format when the prompt shows it; adapting adds little there. In a first full
+  song (4 patterns, 4 channels) one channel answer in 32 had to be drawn again and none was left empty. That is
+  format, not music: judge the songs by ear.
