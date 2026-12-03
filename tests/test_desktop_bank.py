@@ -174,6 +174,38 @@ class ActiveBankTests(BankCase):
         self.wait_until(lambda: panel.palette is not None)
         self.assertEqual(panel.title.text(), f"PAL-0001 · {panel.palette['title']}")
 
+    def test_the_free_bank_downloads_nothing_without_a_yes(self):
+        from tracker4agents import desktop_free_bank, packs, starter_bank
+        window, target = self.window, self.directory / "free here"
+        calls = []
+
+        def build(path, folder, download):                    # stands for the real build, which needs the two archives
+            calls.append((Path(path), folder, download))
+            return starter_bank.build(path)
+
+        with patch.dict(os.environ, {}, clear=False), patch.object(desktop_free_bank.free_bank, "build", build),                 patch("urllib.request.urlopen", side_effect=AssertionError("network used")),                 patch("tracker4agents.desktop_free_bank.QFileDialog.getExistingDirectory", return_value=str(target)):
+            os.environ.pop("CHIPLOOM_BANK", None)
+            shown = []
+
+            def refuse(box):
+                shown.append(box.informativeText())
+
+            with patch("tracker4agents.desktop_free_bank.QMessageBox.exec", refuse):
+                window.new_free_bank()
+            self.assertEqual(calls, [])
+            for pack in packs.PACKS:
+                for part in (pack["file"], pack["url"], "CC0"):
+                    self.assertIn(part, shown[0])
+            with patch.object(desktop_free_bank, "agreed", return_value=True):
+                window.new_free_bank()
+            self.wait_until(lambda: self.browser.library_path == target.resolve())
+            self.assertEqual(calls, [(target, None, True)])
+            with patch.object(packs, "missing", return_value=[]),                     patch.object(desktop_free_bank, "agreed", side_effect=AssertionError("asked for nothing")):
+                window.new_free_bank()                         # the archives are there: built without a question
+            self.wait_until(lambda: len(calls) == 2)
+            self.assertEqual(calls[1], (target, None, False))
+            self.wait_until(lambda: "Cannot build" in window.statusBar().currentMessage())   # the folder is used
+
     def test_without_a_chosen_bank_the_window_builds_and_opens_the_starter_bank(self):
         cwd = os.getcwd()
         os.chdir(self.directory)                      # no exports/sample_library here: the starter bank is the default
@@ -319,7 +351,7 @@ class AddToBankTests(BankCase):
             handle.writeframes(b"".join((int(9000 * (1 if (index // 16) % 2 else -1))).to_bytes(2, "little", signed=True)
                                         for index in range(400)))
         self.enter(self.browser, file_mime(path))
-        self.assertEqual(window.statusBar().currentMessage(), "Drop to add this WAV to the bank")
+        self.assertEqual(window.statusBar().currentMessage(), "Drop to add this recording to the bank")
         dialog = window.bank_drop(path, run=False)
         self.assertEqual(dialog.name.text(), "tone")
         self.assertIsNotNone(dialog.loop_start)

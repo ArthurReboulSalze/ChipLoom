@@ -377,12 +377,20 @@ def build_parser() -> argparse.ArgumentParser:
             group.add_argument("--console", type=Path, nargs="?", const=True, dest="console_path",
                                help="Build the ChipLoom console bank (sounds in the manner of 8-bit console chips, "
                                     "generated) here, or at its default place, and make it active.")
+            group.add_argument("--free", type=Path, nargs="?", const=True, dest="free_path",
+                               help="Build the free bank (two CC0 sample packs, see --download) here, or at its default "
+                                    "place, and make it active.")
+            command.add_argument("--packs", type=Path, help="With --free: the folder of the two archives (default: "
+                                                            "packs/ under the ChipLoom home).")
+            command.add_argument("--download", action="store_true",
+                                 help="With --free: download the archives that are missing from their official "
+                                      "addresses (7.7 MB in all, size and SHA-256 checked). Only when the owner agrees.")
         if name in ("slots", "import-slot"):
             command.add_argument("module", type=Path, help="MOD, XM or JSON project to read; read only.")
         if name == "import-slot":
             command.add_argument("--slot", type=int, required=True)
         if name == "import-wav":
-            command.add_argument("wav", type=Path, help="PCM WAV file (8/16/24/32-bit, mono or mixed down).")
+            command.add_argument("wav", type=Path, help="WAV (8/16/24/32-bit PCM) or FLAC file, mono or mixed down.")
             command.add_argument("--loop-start", type=int, default=0, help="Loop start in frames.")
             command.add_argument("--loop-length", type=int, default=0, help="Loop length in frames (0: one-shot).")
         if name in ("import-slot", "import-wav"):
@@ -607,12 +615,13 @@ def main(argv: list[str] | None = None) -> int:
             bank = SampleLibrary(args.library or (sample_intake.active_library() if action == "bank"
                                                   else sample_intake.ensure_active_bank()))
             if action == "bank":
-                if args.starter_path or args.console_path:
-                    from . import console_bank, starter_bank
-                    kind = "starter" if args.starter_path else "console"
-                    asked = args.starter_path or args.console_path
+                if (args.packs or args.download) and not args.free_path:
+                    raise ValidationError("--packs and --download go with --free.", "SAMPLE_LIBRARY")
+                asked = args.starter_path or args.console_path or args.free_path
+                if asked:
+                    kind = "starter" if args.starter_path else "console" if args.console_path else "free"
                     target = sample_intake.generated_path(kind) if asked is True else asked
-                    built = {"starter": starter_bank, "console": console_bank}[kind].build(target)
+                    built = sample_intake.build_bank(kind, target, args.packs, args.download)
                     result = {**sample_intake.set_active_library(target), "built": built}
                 elif args.new_path:
                     created = SampleLibrary(args.new_path).create()

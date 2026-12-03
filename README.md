@@ -169,6 +169,9 @@ own recipes (kicks, snares, hats, cymbals, toms, basses, leads, plucks, chord wa
 named, given a role, tuned so that every pitched sound plays C when C is written, with 5 ready palettes. Nothing is
 downloaded and no third-party sample is involved. `chiploom samples bank --console` builds a second generated bank in
 the manner of 8-bit console chips (pulses, stair triangle, 4-bit and 5-bit waves, shift-register noise), 4 palettes.
+`chiploom samples bank --free --download` builds a third one from two free sample packs under CC0, Adventure Kid
+Waveforms and FreePats Synthesizer Percussion (7.7 MB, fetched from their official addresses and checked; without
+`--download` nothing is fetched): 130 sounds, 5 palettes, with authors and licences in the bank's `CREDITS.txt`.
 
 **Bring your own modules.** No reference bank or borrowed sample audio is included.
 Give your agent a list of MOD files, a ZIP selection, or a folder from which to choose:

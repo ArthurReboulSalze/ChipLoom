@@ -39,16 +39,14 @@ TOPICS = [
         {"en": ("Click a sample", "It plays at once (Auto-play). The piano keys play the selected sample at any note."),
          "fr": ("Clique un sample", "Il se joue aussitôt (lecture automatique). Les touches de piano jouent le "
                 "sample choisi à n'importe quelle note.")},
-        {"en": ("Bank menu", "Open or create a bank, build the starter bank (62 sounds in tune) or the console bank (8-bit "
-                "console style), reopen a recent one. "
-                "Your agent uses the same bank."),
-         "fr": ("Menu Banque", "Ouvre ou crée une banque, construis la banque de départ (62 sons accordés) ou la banque console "
-                "(style 8 bits), rouvre une "
-                "banque récente. Ton agent utilise la même.")},
+        {"en": ("Bank menu", "Open or create a bank, or build one: starter (62 sounds in tune), console (8-bit style) or "
+                "free (two free packs, downloaded only if you agree). Your agent uses the same bank."),
+         "fr": ("Menu Banque", "Ouvre ou crée une banque, ou construis-en une : départ (62 sons accordés), console (style "
+                "8 bits) ou libre (deux paquets libres, téléchargés si tu es d'accord). Ton agent utilise la même.")},
         {"en": ("Add to bank", "Right-click a song sample; or drop a MOD/XM on the bank tab and tick the samples you "
-                "want; or drop a WAV. Give it a name and a role."),
+                "want; or drop a WAV or a FLAC. Give it a name and a role."),
          "fr": ("Ajouter à la banque", "Clic droit sur un sample du morceau ; ou dépose un MOD/XM sur l'onglet banque "
-                "et coche les samples voulus ; ou dépose un WAV. Donne-lui un nom et un rôle.")},
+                "et coche les samples voulus ; ou dépose un WAV ou un FLAC. Donne-lui un nom et un rôle.")},
         {"en": ("Use a bank sample", "Drag it onto a slot of Song samples, or select it and press Add to song."),
          "fr": ("Utiliser un sample", "Glisse-le sur un emplacement de Samples du morceau, ou sélectionne-le et "
                 "clique Ajouter au morceau.")},

@@ -97,7 +97,8 @@ sound tuned so written C sounds C (basses an octave lower), and 5 palettes (`Cla
 builds a second generated bank, the **console bank**: 29 sounds made the way 8-bit console and handheld
 sound chips make them (pulse waves at 12.5, 25, 50 and 75 %, a 16-level stair triangle, 32-step waves of 16
 and 32 levels, shift-register noise) and 4 palettes. They follow published descriptions of the chips; they
-are neither recordings nor an emulation. The window and the agent
+are neither recordings nor an emulation. `samples bank --free` builds a third one, the **free bank**, from two
+sample packs under CC0 (below). The window and the agent
 therefore work on the same bank, and `live status` reports it as `bank`.
 
 ```sh
@@ -124,11 +125,23 @@ python -m tracker4agents samples edit SMP-0012 --semitones 12 --cents -15   # tu
 
 **One sample at a time.**
 
-- `samples bank [--set PATH | --new PATH | --starter [PATH] | --console [PATH]]` shows the active bank (`library`, `source`:
+- `samples bank [--set PATH | --new PATH | --starter [PATH] | --console [PATH] | --free [PATH]]` shows the active bank (`library`, `source`:
   `environment`, `chosen`, `default` or `starter`, `entries`, `recent`), makes another bank folder active
   (it must hold a bank or be empty), creates an empty bank there and makes it active, or builds the
-  starter bank or the console bank (at its default place, `banks/starter` or `banks/console`, without PATH)
-  and makes it active.
+  starter bank, the console bank or the free bank (at its default place, `banks/starter`, `banks/console` or
+  `banks/free`, without PATH) and makes it active.
+- `samples bank --free [PATH] [--packs FOLDER] [--download]` builds the **free bank**: 130 sounds and 5 palettes
+  from Adventure Kid Waveforms (`AKWF.zip`, 6.0 MB, adventurekid.se) and FreePats Synthesizer Percussion
+  (`SynthesizerPercussion-20220718.zip`, 1.7 MB, GitHub), both CC0. ChipLoom ships neither. The archives are read
+  from FOLDER (default: `packs/` under the ChipLoom home); a missing one is an error that names its address
+  (`PACK_MISSING`), and is downloaded only with `--download`, which an agent passes **only once the owner agrees**.
+  Size and SHA-256 are pinned: other bytes are refused (`PACK_DIGEST`). 88 single cycles (basses, leads, chord and
+  pad waves) become tuned 8-bit loops, rebuilt from the harmonics the loop can hold; they were picked by
+  measurement, not by ear, and the two folders sampled from video games are left out. Each of the 21 drum hits is
+  there twice: 8-bit at the MOD C-2 rate (nothing above about 4 kHz) and 16-bit at 48 kHz for XM (name ending in
+  `48k`, tag `full-rate`). Every entry's `source` names its archive and file, and `CREDITS.txt` in the bank holds
+  authors, licences, addresses and digests. The bank is about a third quieter than the starter bank; its drums and
+  waves are balanced with each other. Errors: `PACK_MISSING`, `PACK_DIGEST`, `PACK_DOWNLOAD`, `PACK_CONTENT`.
 - `samples slots SONG` lists the non-empty slots of a MOD, XM or JSON project: name, frames, bits,
   loop, `volume`, the `role` and `role_confidence` scored by `usage.study` from how the song plays the
   slot, `tuning` (below) and `in_bank` (the ID of the entry that already holds this sample, or null).
@@ -140,10 +153,10 @@ python -m tracker4agents samples edit SMP-0012 --semitones 12 --cents -15   # tu
   slot, original name). A sample already in the bank (same PCM and settings) is not added twice: the
   result has `created: false` and the existing `id`.
 - `samples import-wav FILE [--name] [--role] [--category] [--tag ...] [--loop-start N --loop-length N]`
-  reads a PCM WAV (8, 16, 24 or 32-bit, up to 8 channels mixed to mono, 1 to 192 kHz, at most
-  1,048,576 frames) as an XM-origin sample: 8-bit stays 8-bit, deeper files become 16-bit, and the
+  reads a PCM WAV (8, 16, 24 or 32-bit) or a FLAC (4 to 24 bits, its stored MD5 checked; no FFmpeg needed), up
+  to 8 channels mixed to mono, 1 to 192 kHz, at most 1,048,576 frames, as an XM-origin sample: 8-bit stays 8-bit, deeper files become 16-bit, and the
   relative note and finetune make C-4 play the file at its own rate. The loop is in frames (0: one-shot).
-  Errors: `SAMPLE_WAV`.
+  Errors: `SAMPLE_WAV`, `SAMPLE_FLAC`.
 - `samples edit ID [--name] [--category] [--tag ...] [--role] [--semitones N] [--cents N]` renames and
   relabels an entry; `--semitones` (-48..48, 12 = an octave) and `--cents` (-100..100) store a tuning
   correction `retune` that every insertion applies: an XM takes it in its relative note and finetune,
@@ -928,7 +941,7 @@ A position prefix such as `ops[1] (set): ` or `Pattern 0, row 00: ` is kept and 
 | Score content | `NOTE_UNKNOWN`, `NOTE_RANGE`, `EFFECT_FORMAT`, `EFFECT_PARAM`, `EFFECT_UNSUPPORTED`, `CELL_DUPLICATE`, `FLOW` (invalid `Bxx`/`Dxx` target), `TIMING` (`F00`/`F20`, or no room for `timing`), `PATTERNS`, `ORDERS` |
 | XM and channels | `CHANNELS` (a channel count outside 2 to 32), `MOD_XM_FIELD` (an XM-only field such as the volume column on a MOD), `XM_SAMPLE` (bits, loop mode or volume of an XM sample), `XM_VOLUME_COLUMN` (an invalid volume-column byte), `XM_METADATA` (an invalid `metadata.xm` block), `XM_OP_UNSUPPORTED` (a sample-editing patch operation that only applies to MOD), `MOD_OP_UNSUPPORTED` (`pattern_length` or `xm_header` on a MOD), `PATTERN_TRUNCATE` (`pattern_length` would drop notes without `truncate`), `CONVERT_REFUSED` (an XM that does not fit the MOD profile; `reasons` lists every cause) |
 | XM import | `XM_VERSION` (only version 0x0104), `XM_SAMPLE_TYPE` (stereo or ADPCM samples), `XM_INSTRUMENT_HEADER` (an instrument header shorter than 29 bytes or running past the file), `XM_FORMAT` (a malformed or truncated XM), `IT_UNSUPPORTED` / `S3M_UNSUPPORTED` (an Impulse Tracker or Scream Tracker 3 module, whatever its extension). Multi-sample instruments, odd header sizes, oversized fadeouts, unordered envelope points, loop type 3 and undefined effects are imported with notes (see [XM profile](#xm-profile-fasttracker2-xm-v1)) |
-| Samples | `SAMPLE_SLOT`, `SAMPLE_REF` (a cell uses a slot that does not exist), `SAMPLE_LOOP`, `SAMPLE_LENGTH`, `SAMPLE_PCM`, `SAMPLE_PCM_HASH`, `RECIPE_INVALID` (a recipe parameter, role or recipe JSON), `SAMPLE_LIBRARY` (unknown library ID, missing or invalid bank), `SAMPLE_SOURCE` (the project's sample source is not respected; `violations` lists the slots), `SAMPLE_CLIP` (a gain would clip) |
+| Samples | `SAMPLE_SLOT`, `SAMPLE_REF` (a cell uses a slot that does not exist), `SAMPLE_LOOP`, `SAMPLE_LENGTH`, `SAMPLE_PCM`, `SAMPLE_PCM_HASH`, `RECIPE_INVALID` (a recipe parameter, role or recipe JSON), `SAMPLE_LIBRARY` (unknown library ID, missing or invalid bank), `SAMPLE_SOURCE` (the project's sample source is not respected; `violations` lists the slots), `SAMPLE_CLIP` (a gain would clip), `SAMPLE_WAV`, `SAMPLE_FLAC`; `PACK_MISSING`, `PACK_DIGEST`, `PACK_DOWNLOAD`, `PACK_CONTENT` for the free bank |
 | Instruments | `INSTRUMENT_INVALID` (an instrument file or field), `INSTRUMENT_NOT_FOUND` (unknown instrument ID), `INSTRUMENT_EXISTS` (the ID exists and `replace` was not set) |
 | Project validation | `PROJECT_INVALID` (the wrapper of `validate --report`; each entry has its own code) |
 | Patch | `PATCH_FORMAT`, `PATCH_OP`, `PATCH_FIELD`, `PATCH_CELL`, `PATCH_BOUNDS` |

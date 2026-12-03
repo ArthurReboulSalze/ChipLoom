@@ -420,7 +420,12 @@ FR = {
     "Bank": "Banque", "Open bank…": "Ouvrir une banque…", "New bank…": "Nouvelle banque…",
     "New starter bank…": "Nouvelle banque de départ…",
     "Choose a new or empty folder for the starter bank": "Choisir un dossier nouveau ou vide pour la banque de départ",
-    "New console bank…": "Nouvelle banque console…",
+    "New console bank…": "Nouvelle banque console…", "New free bank…": "Nouvelle banque libre…",
+    "Choose a new or empty folder for the free bank": "Choisir un dossier nouveau ou vide pour la banque libre",
+    "Free bank": "Banque libre", "Download and build": "Télécharger et construire",
+    "Building the free bank…": "Construction de la banque libre…",
+    "ChipLoom needs these free sample packs. Download them now?":
+        "ChipLoom a besoin de ces banques de samples libres. Les télécharger maintenant ?",
     "Choose a new or empty folder for the console bank": "Choisir un dossier nouveau ou vide pour la banque console",
     "Cannot build the bank here: {detail}": "Impossible de créer la banque ici : {detail}",
     "Bank built: {count} sounds and {palettes} palettes in {path}":
@@ -437,10 +442,10 @@ FR = {
     "Add to bank…": "Ajouter à la banque…", "Add to bank": "Ajouter à la banque",
     "Select a song sample to add to the bank.": "Sélectionne un sample du morceau à ajouter à la banque.",
     "Cannot read this sample: {detail}": "Lecture de ce sample impossible : {detail}",
-    "Cannot read this WAV: {detail}": "Lecture de ce WAV impossible : {detail}",
+    "Cannot read this audio file: {detail}": "Lecture de ce fichier audio impossible : {detail}",
     "Cannot read this module: {detail}": "Lecture de ce module impossible : {detail}",
-    "Drop a MOD, an XM, a project or a WAV file on the library to add its samples.":
-        "Dépose un MOD, un XM, un projet ou un WAV sur la bibliothèque pour ajouter ses samples.",
+    "Drop a MOD, an XM, a project, a WAV or a FLAC file on the library to add its samples.":
+        "Dépose un MOD, un XM, un projet, un WAV ou un FLAC sur la bibliothèque pour ajouter ses samples.",
     "Added {name} to the bank as {id}": "{name} ajouté à la banque sous {id}",
     "Already in the bank as {id}": "Déjà dans la banque sous {id}",
     "Slot {slot} holds {name!r}. Replace it with {entry}? The notes using the slot will play the new sample.":
@@ -541,7 +546,7 @@ FR = {
     "Cannot switch to {mode}: {detail}": "Passage en {mode} impossible : {detail}",
     # --- drops on the window (desktop_drops)
     "Drop to open": "Dépose pour ouvrir", "Drop to choose samples for the bank": "Dépose pour choisir des samples pour la banque",
-    "Drop to add this WAV to the bank": "Dépose pour ajouter ce WAV à la banque",
+    "Drop to add this recording to the bank": "Dépose pour ajouter cet enregistrement à la banque",
     "Drop to choose samples for the song": "Dépose pour choisir des samples pour le morceau",
     "Drop to insert the bank entry here": "Dépose pour insérer l'entrée de la banque ici",
     "ChipLoom does not read MIDI files: drop a MOD, an XM or a project.": "ChipLoom ne lit pas les fichiers MIDI : dépose un MOD, un XM ou un projet.",

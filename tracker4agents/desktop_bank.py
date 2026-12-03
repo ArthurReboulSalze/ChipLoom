@@ -2,8 +2,8 @@
 adding a song sample to the bank, and drag and drop between the bank and the song.
 
 `BankMixin` (mixed into `TrackerWindow`):
-- `_build_bank_menu(menu)`: Bank → Open bank…, New bank…, New starter bank…, New console bank…, Recent banks, Open
-  bank folder.
+- `_build_bank_menu(menu)`: Bank → Open bank…, New bank…, New starter bank…, New console bank…, New free bank…
+  (`desktop_free_bank`), Recent banks, Open bank folder.
 - `open_bank(path)`, `choose_bank()`, `new_bank()`, `new_starter_bank()`, `new_console_bank()`,
   `create_generated_bank(kind, path)`, `open_bank_folder()`: the active bank is
   shared with the agent through `sample_intake.set_active_library`; `bank_changed()` refreshes what shows it.
@@ -13,7 +13,7 @@ adding a song sample to the bank, and drag and drop between the bank and the son
   setting (`state.values["autoplay"]`, on by default).
 - `add_slot_to_bank(slot)`: the add-to-bank sheet for a song slot (`desktop_bank_dialogs.AddToBankDialog`).
 - `bank_drop(path, target)`: a file dropped on the Sample library tab or the song sample list (.mod/.xm/.json: the
-  slots dialog, .wav: the sheet). `desktop_drops` reads drags and shows the hints.
+  slots dialog, .wav and .flac: the sheet). `desktop_drops` reads drags and shows the hints.
 - `insert_bank_entry(sample_id, slot)`: a bank entry dragged onto the song sample list (asks before replacing).
 
 `BankList` is the library tab's result list (a drag source carrying the entry ID as `BANK_MIME`); `SongSampleList`
@@ -33,11 +33,11 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QFileDialog, QListWidget, QMenu, QMessageBox
 
 from . import sample_intake
-from .desktop_drops import BANK_MIME, MODULE_SUFFIXES, drop_kind
+from .desktop_drops import AUDIO_SUFFIXES, BANK_MIME, MODULE_SUFFIXES, drop_kind
 from .model import ValidationError
 from .sample_library import DEFAULT_LIBRARY, SampleLibrary
 
-DROP_SUFFIXES = MODULE_SUFFIXES + (".wav",)
+DROP_SUFFIXES = MODULE_SUFFIXES + AUDIO_SUFFIXES
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -181,6 +181,7 @@ class BankMixin:
         self._menu_action(menu, "New bank…", self.new_bank)
         self._menu_action(menu, "New starter bank…", self.new_starter_bank)
         self._menu_action(menu, "New console bank…", self.new_console_bank)
+        self._menu_action(menu, "New free bank…", self.new_free_bank)
         self.recent_banks_menu = self._bind(menu.addMenu(""), "Recent banks", "setTitle")
         menu.addSeparator()
         self._menu_action(menu, "Open bank folder", self.open_bank_folder)
@@ -247,6 +248,11 @@ class BankMixin:
     def new_console_bank(self):
         """Generate the console bank (sounds in the manner of 8-bit console chips) and make it active."""
         self._ask_generated_bank("console", "Choose a new or empty folder for the console bank")
+
+    def new_free_bank(self):
+        """The bank of the two CC0 packs; nothing is downloaded without the owner's yes."""
+        from .desktop_free_bank import new_free_bank
+        new_free_bank(self)
 
     def _ask_generated_bank(self, kind: str, question: str):
         default = sample_intake.generated_path(kind)
@@ -332,17 +338,17 @@ class BankMixin:
 
     def bank_drop(self, path: Path, run: bool = True, target: str = "bank"):
         """A file dropped on the Sample library tab (`target` "bank") or the song sample list ("song"): a module
-        lists its slots to add to the bank (and, from the song list, to insert into the song), a WAV opens the
-        add sheet."""
+        lists its slots to add to the bank (and, from the song list, to insert into the song), a WAV or a FLAC
+        opens the add sheet."""
         from .desktop_bank_dialogs import AddToBankDialog, ModuleSlotsDialog
         path = Path(path)
         suffix = path.suffix.lower()
         bank = self.sample_browser.bank or SampleLibrary(self.bank_path())
-        if suffix == ".wav":
+        if suffix in AUDIO_SUFFIXES:
             try:
                 sample = sample_intake.read_wav(path)
             except (ValidationError, OSError) as exc:
-                self.message("Cannot read this WAV: {detail}", True, detail=exc)
+                self.message("Cannot read this audio file: {detail}", True, detail=exc)
                 return None
             info = {"slot": None, "name": sample.name, "frames": len(sample.pcm), "bits": sample.bits,
                     "looped": False, "role": None, "tuning": sample_intake.tuning(sample, "xm"), "in_bank": None}
@@ -356,7 +362,7 @@ class BankMixin:
                 return None
             dialog = ModuleSlotsDialog(self, bank, path, module, rows, song=target == "song")
         else:
-            self.message("Drop a MOD, an XM, a project or a WAV file on the library to add its samples.", True)
+            self.message("Drop a MOD, an XM, a project, a WAV or a FLAC file on the library to add its samples.", True)
             return None
         if run:
             dialog.exec()

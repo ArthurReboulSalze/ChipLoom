@@ -1,6 +1,6 @@
 """Files dropped on the ChipLoom window: what each target does with them, and the hint shown while dragging.
 
-`drop_kind(mime)` reads a drag: ("module", path) for a MOD, XM or project, ("wav", path), ("midi", path), ("bank",
+`drop_kind(mime)` reads a drag: ("module", path) for a MOD, XM or project, ("wav", path) for a WAV or a FLAC, ("midi", path), ("bank",
 sample_id) for a bank entry dragged from the library tab, or None. `DropMixin` (mixed into `TrackerWindow`) handles
 drops anywhere on the window that has no dedicated target (the pattern grid, the header, the LIBRARY panel...): a
 module opens exactly like File → Open (`open_document`: the unsaved-changes prompt, the recent files, the live
@@ -16,9 +16,10 @@ from pathlib import Path
 
 MODULE_SUFFIXES = (".mod", ".xm", ".json")
 MIDI_SUFFIXES = (".mid", ".midi")
+AUDIO_SUFFIXES = (".wav", ".flac")   # one recording each: the "wav" drop kind
 BANK_MIME = "application/x-chiploom-bank-entry"
 MIDI_NOTICE = "ChipLoom does not read MIDI files: drop a MOD, an XM or a project."
-HINTS = {"open": "Drop to open", "bank": "Drop to choose samples for the bank", "wav": "Drop to add this WAV to the bank",
+HINTS = {"open": "Drop to open", "bank": "Drop to choose samples for the bank", "wav": "Drop to add this recording to the bank",
          "song": "Drop to choose samples for the song", "entry": "Drop to insert the bank entry here",
          "midi": MIDI_NOTICE}
 
@@ -34,7 +35,7 @@ def drop_kind(mime) -> tuple[str, object] | None:
         suffix = path.suffix.lower()
         if suffix in MODULE_SUFFIXES:
             return "module", path
-        if suffix == ".wav":
+        if suffix in AUDIO_SUFFIXES:
             return "wav", path
         if suffix in MIDI_SUFFIXES:
             return "midi", path
@@ -95,4 +96,4 @@ class DropMixin:
             event.ignore()
 
 
-__all__ = ["BANK_MIME", "HINTS", "MIDI_NOTICE", "MIDI_SUFFIXES", "MODULE_SUFFIXES", "DropMixin", "drop_kind"]
+__all__ = ["AUDIO_SUFFIXES", "BANK_MIME", "HINTS", "MIDI_NOTICE", "MIDI_SUFFIXES", "MODULE_SUFFIXES", "DropMixin", "drop_kind"]

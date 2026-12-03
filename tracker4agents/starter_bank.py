@@ -156,12 +156,12 @@ def _write_palettes(library: SampleLibrary, ids: dict[str, str], sounds: list, g
     roles = {name: role for name, role, *_ in sounds}
     palettes = []
     provenance = library._provenance()
-    for index, (title, channels, names) in enumerate(groups, 1):
+    for index, (title, channels, names, *fmt) in enumerate(groups, 1):
         palette_id = f"PAL-{index:04d}"
         entries = [{"id": ids[name], "role": roles[name], "confidence": "high", "note_starts": 1,
                     "share": round(1 / len(names), 3), "channels": []} for name in names]
-        palette = {"id": palette_id, "title": title, "format": "mod", "channels": channels, "speed": 6, "bpm": 125,
-                   "duration_seconds": 0.0, "entries": entries,
+        palette = {"id": palette_id, "title": title, "format": fmt[0] if fmt else "mod", "channels": channels,
+                   "speed": 6, "bpm": 125, "duration_seconds": 0.0, "entries": entries,
                    "channel_layout": [{"channel": channel, "role": None, "roles": [], "entries": [], "note_ons": 0,
                                        "notes_per_second": 0.0, "sounding_fraction": 0.0}
                                       for channel in range(channels)],

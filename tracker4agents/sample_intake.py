@@ -10,8 +10,8 @@ The owner (in the window) and the agent (CLI, MCP) use the same calls:
 - `song_slots(module)`: the samples of an open song or module, each with the role `usage.study` gives it, how it
   is tuned (`tuning`) and whether the bank already holds it.
 - `add_from_song` / `add_from_module`: one slot into the bank with the name, role, category and tags the owner
-  chose; `add_from_wav`: a WAV file (8, 16, 24 or 32-bit PCM, mono or mixed down) as an XM-style sample whose
-  C-4 plays the file at its own rate.
+  chose; `add_from_wav`: a WAV (8, 16, 24 or 32-bit PCM) or FLAC file, mono or mixed down, as an XM-style sample
+  whose C-4 plays the file at its own rate.
 - `tuning(sample, fmt)`: the note the sample sounds when C is written (XM C-4, MOD C-2) and its cents, so parts
   whose samples were tuned differently are found before they clash. `palette_tuning` compares a palette's pitched
   entries with its most played one and gives the relative note and finetune that bring each in line.
@@ -43,8 +43,16 @@ def _home() -> Path:
 
 
 def generated_path(kind: str) -> Path:
-    """The default place of a generated bank (`starter` or `console`) under the ChipLoom home."""
+    """The default place of a bank ChipLoom builds (`starter`, `console` or `free`) under the ChipLoom home."""
     return (_home() / "banks" / kind).resolve()
+
+
+def build_bank(kind: str, path: Path, packs: Path | None = None, download: bool = False) -> dict:
+    """Build one of the banks ChipLoom knows into a new or empty folder. `packs` and `download` are for `free`."""
+    from . import console_bank, free_bank, starter_bank
+    if kind == "free":
+        return free_bank.build(path, packs, download)
+    return {"starter": starter_bank, "console": console_bank}[kind].build(path)
 
 
 def starter_path() -> Path:
@@ -280,21 +288,31 @@ def add_from_module(library: SampleLibrary, path: Path, slot: int, **labels) -> 
     return add_from_song(library, load_song(path), slot, path.name, **labels)
 
 
-# --- WAV files ----------------------------------------------------------------------------------
+# --- WAV and FLAC files ----------------------------------------------------------------------------------
 
 def read_wav(path: Path, loop_start: int = 0, loop_length: int = 0) -> Sample:
-    """A WAV file as an XM-style sample: 16-bit when the file has more than 8 bits, channels mixed to mono, and a
-    relative note and finetune so that C-4 plays it at its own rate."""
+    """A WAV or FLAC file as an XM-style sample: 16-bit when the file has more than 8 bits, channels mixed to mono,
+    and a relative note and finetune so that C-4 plays it at its own rate."""
     path = Path(path)
     if path.stat().st_size > MAX_WAV_BYTES:
-        raise ValidationError("WAV file too large.", "SAMPLE_WAV")
+        raise ValidationError("Audio file too large.", "SAMPLE_WAV")
+    with path.open("rb") as handle:
+        is_flac = handle.read(4) == b"fLaC"
+    if is_flac:
+        from . import flac
+        parts, rate, depth = flac.decode(path.read_bytes(), MAX_FRAMES)
+        shift = 16 - depth
+        values = [sum(value << shift if shift > 0 else value >> -shift for value in frame) // len(parts)
+                  for frame in zip(*parts)]
+        return recorded_sample(clean_name(path.stem) or "FLAC sample", values, rate, 8 if depth <= 8 else 16,
+                               loop_start, loop_length)
     try:
         with wave.open(str(path), "rb") as handle:
             channels, width, rate, count = (handle.getnchannels(), handle.getsampwidth(), handle.getframerate(),
                                             handle.getnframes())
             raw = handle.readframes(count)
     except (wave.Error, EOFError) as exc:
-        raise ValidationError(f"Not a PCM WAV file ChipLoom can read: {exc}.", "SAMPLE_WAV") from exc
+        raise ValidationError(f"Not a PCM WAV or FLAC file ChipLoom can read: {exc}.", "SAMPLE_WAV") from exc
     if width not in (1, 2, 3, 4) or not 1 <= channels <= 8 or not 1000 <= rate <= 192000:
         raise ValidationError("WAV: 8, 16, 24 or 32-bit PCM, 1 to 8 channels, 1 to 192 kHz expected.", "SAMPLE_WAV")
     frames = len(raw) // (width * channels)
@@ -314,7 +332,15 @@ def read_wav(path: Path, loop_start: int = 0, loop_length: int = 0) -> Sample:
             else:
                 total += int.from_bytes(chunk, "little", signed=True) >> (8 * (width - 2))
         values.append(total // channels)
-    bits = 8 if width == 1 else 16
+    return recorded_sample(clean_name(path.stem) or "WAV sample", values, rate, 8 if width == 1 else 16,
+                           loop_start, loop_length)
+
+
+def recorded_sample(name: str, values: list[int], rate: int, bits: int = 16, loop_start: int = 0,
+                    loop_length: int = 0, volume: int = 64) -> Sample:
+    """16-bit values recorded at `rate` as an XM-style sample (`bits` 8 keeps the high byte) whose C-4 plays them at
+    that rate."""
+    frames = len(values)
     pcm = tuple(max(-128, min(127, value >> 8)) for value in values) if bits == 8 else \
         tuple(max(-32768, min(32767, value)) for value in values)
     steps = round(12 * math.log2(rate / 8363) * 128)
@@ -324,8 +350,7 @@ def read_wav(path: Path, loop_start: int = 0, loop_length: int = 0) -> Sample:
     require_int(loop_length, "loop_length", 0, frames - loop_start)
     if loop_length and loop_length < 2:
         raise ValidationError("A loop needs at least 2 frames.", "SAMPLE_LOOP")
-    name = clean_name(path.stem) or "WAV sample"
-    return Sample(name, pcm, 64, finetune, loop_start if loop_length else 0, loop_length, bits=bits,
+    return Sample(name, pcm, volume, finetune, loop_start if loop_length else 0, loop_length, bits=bits,
                   relative_note=relative)
 
 

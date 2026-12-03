@@ -177,11 +177,14 @@ TOOLS = [
     _tool("samples_bank", "Show the active sample bank (the one the window and the agent share: path, entry count, "
           "recent banks), or make another folder the active bank with `set`, create an empty one with `new`, or build "
           "the ChipLoom starter bank (62 generated sounds in tune, 5 palettes) with `starter`, or the console bank (29 "
-          "sounds in the manner of 8-bit console chips, 4 palettes) with `console` (a folder, or true for its default "
-          "place). Without any bank the starter bank is built on first use.",
-          {"set": S, "new": S, "starter": {"type": ["string", "boolean"]}, "console": {"type": ["string", "boolean"]}}, (),
-          lambda a: ["samples", "bank", *_flags({**a, "starter": None, "console": None}, {"set": "--set", "new": "--new"}),
-                     *[part for kind in ("starter", "console") for part in
+          "sounds in the manner of 8-bit console chips, 4 palettes) with `console`, or the free bank (130 sounds of two "
+          "CC0 packs, 5 palettes) with `free` (each a folder, or true for its default place). `free` needs the two "
+          "archives the owner downloaded; this tool downloads nothing. Without any bank the starter bank is built on first use.",
+          {"set": S, "new": S, "starter": {"type": ["string", "boolean"]}, "console": {"type": ["string", "boolean"]},
+           "free": {"type": ["string", "boolean"]}}, (),
+          lambda a: ["samples", "bank", *_flags({**a, "starter": None, "console": None, "free": None},
+                                                 {"set": "--set", "new": "--new"}),
+                     *[part for kind in ("starter", "console", "free") for part in
                        ([f"--{kind}"] if a.get(kind) is True else
                         [f"--{kind}", a[kind]] if isinstance(a.get(kind), str) else [])]]),
     _tool("samples_slots", "List the samples of a MOD, XM or JSON project: name, frames, bits, loop, the role scored "
@@ -196,7 +199,7 @@ TOOLS = [
            "tag": {"type": "array", "items": S}}, ["module", "slot"],
           lambda a: ["samples", "import-slot", a["module"], "--slot", str(a["slot"]), *_flags(a, {
               "library": "--library", "name": "--name", "role": "--role", "category": "--category", "tag": "--tag"})]),
-    _tool("samples_import_wav", "Add a PCM WAV file to the bank (mixed to mono; 16-bit when the file has more than 8 "
+    _tool("samples_import_wav", "Add a PCM WAV or FLAC file to the bank (mixed to mono; 16-bit when the file has more than 8 "
           "bits; C-4 plays it at its own rate), with name, role, category, tags and an optional loop in frames.",
           {"library": LIBRARY, "wav": S, "name": S, "role": S, "category": S, "tag": {"type": "array", "items": S},
            "loop_start": I, "loop_length": I}, ["wav"],

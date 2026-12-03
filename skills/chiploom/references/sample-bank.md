@@ -170,9 +170,12 @@ and render commands.
 The owner manages the bank too, in the window or by asking you. The active bank is shared:
 `samples bank` shows it, `--set PATH` or `--new PATH` changes it. Add one sample with
 `samples slots SONG` (roles, tuning, `in_bank`) then `samples import-slot SONG --slot N
---name "..." --role ...`, or a WAV with `samples import-wav FILE`; propose a name and role and
+--name "..." --role ...`, or a WAV or FLAC with `samples import-wav FILE`; propose a name and role and
 let the owner confirm. `samples edit ID --semitones N --cents N` keeps a tuning correction
-that every insertion applies. Do not use
+that every insertion applies. Without modules of their own, offer `samples bank --starter`,
+`--console` (both generated) or `--free` (two CC0 packs). `--free` needs two archives: show the
+owner the files, sizes and addresses of the `PACK_MISSING` error and add `--download` only after
+they agree. Do not use
 `tools/create_library_demo.py` as a generic bank test: its fixed palette expects the
 developer's private bank. A user's bank has its own IDs.
 
