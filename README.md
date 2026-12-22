@@ -212,7 +212,7 @@ alongside only the three approved original demos above. [Sample commands →](do
 
 ## Songs made only with created samples
 
-Library samples are the default. On request, an agent can make a song from samples it creates itself: `chiploom synth palette` writes a starter project with 13 balanced instruments (drums, basses, pulse leads, chords, noise), `synth preview` auditions a recipe, and `synth add` or the `recipe_sample` patch operation inserts one. Created samples are loudness-matched to your sample bank per role (kick, snare, hat, bass, lead, texture), and a project marked `"sample_source": "synthesized"` refuses library samples, so the two modes never mix by accident.
+Library samples are the default. On request, an agent can make a song from samples it creates itself: `chiploom synth palette` writes a starter project with 13 balanced instruments (drums, basses, pulse leads, chords, noise), `synth preview` auditions a recipe, and `synth add` or the `recipe_sample` patch operation inserts one. Created samples are loudness-matched to the active sample bank per role (kick, snare, hat, bass, lead, texture), and a project marked `"sample_source": "synthesized"` refuses library samples, so the two modes never mix by accident.
 
 ```sh
 python -m tracker4agents synth palette --output exports/synth-song/project.json --title "Synth Song"
@@ -255,7 +255,7 @@ Without the window, `chiploom live serve SONG.json` hosts the same session headl
 - **Keyboard audition:** the piano keys play the current sound, a library entry, a recipe or an instrument, over the song when it plays. [User guide →](docs/USER_GUIDE.md#keyboard-audition)
 - **Browser studio:** a tablet or second screen edits the same live session, opened from **Agent → Open in a browser…** or by pasting the printed address, with no code to type. It stays on this computer unless you allow your local network (plain HTTP). [User guide →](docs/USER_GUIDE.md#open-in-a-browser)
 - **More formats:** MOD with 2 to 32 channels, the `E6x` and `EEx` effects, a first FastTracker 2 XM profile and `convert` between MOD and XM in the command line. [CLI reference →](docs/CLI.md#multi-channel-mod-and-xm)
-- **For agents:** sample-editing and instrument patch operations, an `open` request that answers `pending` instead of blocking on the owner's prompt, and 46 MCP tools in 0.8 (51 now, with `lint`, `live_sync` and the comment tools). [Changelog →](CHANGELOG.md)
+- **For agents:** sample-editing and instrument patch operations, an `open` request that answers `pending` instead of blocking on the owner's prompt, and an MCP adapter (59 tools). [Changelog →](CHANGELOG.md)
 - **Standalone builds:** each GitHub release has a Windows `.zip` and, since 0.8.1, a Linux x86-64 `.tar.gz`, with no Python to install.
 
 <p align="center">

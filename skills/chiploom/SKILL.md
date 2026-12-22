@@ -161,7 +161,8 @@ and a cell is `NOTE II VV EEE`.
    instrument), or `synth palette --format xm --channels N` for created samples, or `convert`
    a finished MOD (recipes and library IDs are kept).
 2. Add samples: `samples add` / `library_sample` and `synth add` / `recipe_sample` work on an XM
-   (instruments 1-128); each sample is converted as `convert` converts a MOD sample.
+   (instruments 1-128); a bank entry taken from an XM stays native
+   (16-bit, relative note...), any other sample is converted as `convert` converts a MOD sample.
 3. Edit with `patch` as usual; `pattern_length` resizes a pattern, `add_pattern` takes `length`.
    An instrument number without a note does not switch the sample in an XM (FastTracker II
    keeps the playing sample, resets its volume and restarts the envelope), so the MOD trick
@@ -184,7 +185,7 @@ samples, every sample must come from a recipe and the project says
 2. `synth types` lists recipe parameters. Audition with `synth preview --recipe JSON
    --output x.wav --note C-2`; read `tuning_cents` and `loudness` (measurements, not taste).
 3. Add timbres in free slots with `synth add` (or the `recipe_sample` patch operation);
-   volume is matched to the role's level from the owner's bank (kick high, hat low in the percussion's range), or to fixed defaults.
+   volume is matched to the role's level from the active bank (kick high, hat low in the percussion's range), or to fixed defaults.
 4. Compose with `patch`. Keep to a few related timbres. Bass at 130.81 Hz and leads at
    261.63 Hz keep the palette's register spacing.
 5. `validate --sample-source synthesized`, export, render, `report` (it flags samples more

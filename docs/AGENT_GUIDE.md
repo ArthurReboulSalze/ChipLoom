@@ -14,7 +14,7 @@ The command workflow is exercised by this project's tests and by Codex during de
 
 ## A complete composition loop
 
-1. Establish duration, approximate tempo, mood and target format (MOD with 4 or more channels, or XM). By default, use the owner's local sample library; use created samples only when the owner asks for a song made with them ([below](#songs-made-only-with-created-samples)), and edit sample PCM only when the owner asks for it.
+1. Establish duration, approximate tempo, mood and target format (MOD with 2 to 32 channels, or XM). By default, use the owner's local sample library; use created samples only when the owner asks for a song made with them ([below](#songs-made-only-with-created-samples)), and edit sample PCM only when the owner asks for it.
 2. Inspect an included project and, when useful, read the reference study. Use a reference's construction ideas without assuming its samples or melody should be copied.
 3. Create a **new** schema v2 project JSON with embedded library PCM, patterns and order list: `new --output exports/my-song/project.json [--channels N] [--patterns N] [--bpm B]` writes a blank library-mode project to fill with `samples add` or `library_sample` operations. Record the library IDs and select a coherent palette before writing the arrangement. Avoid replacing the included examples. Write patterns as grid `rows` (see [Project data and samples](#project-data-and-samples)), or build the first version with `patch` operations on a copy.
 4. Read what you wrote back with `inspect --pattern N --grid` and validate. Fix any rejected note range, sample loop or unsupported effect before exporting. `validate --report` lists every independent problem with a stable `code` and a `path`. Then run `lint`: it lists cells whose effect does nothing or not what you meant (a `9xx` or `E5x` without a note, an XM instrument number without a note, `Rxy` under a volume column, held arpeggios), each with the reason; fix them before you deliver.
@@ -110,7 +110,7 @@ with `lead-up.ops.json`:
 ]
 ```
 
-The result lists `changes` (one line per changed cell, such as `P01 r00 ch1: C-2 04 C38 → C-3 04 C38`; channels count from 0 there as in the operations, `report` and `inspect`), the new `duration_seconds` and any `warnings` (for example when an existing `Bxx`/`Dxx`/`Fxx` was removed, often by a `write` over row 0 that erased the initial tempo). Read `changes` to confirm that the edit touched what you meant. The operations are `set`, `write`, `clear`, `copy`, `move`, `transpose`, `add_pattern`, `remove_pattern`, `rename_pattern`, `set_orders`, `insert_order`, `remove_order`, `move_order`, `title`, `timing`, `sample`, `library_sample`, `recipe_sample`, the `sample_*` edits and `apply_instrument`; every field is in the [operations table](CLI.md#operations). `patch` refuses to replace an existing output file other than the source unless `--overwrite` is given.
+The result lists `changes` (one line per changed cell, such as `P01 r00 ch1: C-2 04 C38 → C-3 04 C38`; channels count from 0 there as in the operations, `report` and `inspect`), the new `duration_seconds` and any `warnings` (for example when an existing `Bxx`/`Dxx`/`Fxx` was removed, often by a `write` over row 0 that erased the initial tempo). Read `changes` to confirm that the edit touched what you meant. The operations are `set`, `write`, `clear`, `copy`, `move`, `transpose`, `add_pattern`, `remove_pattern`, `rename_pattern`, `set_orders`, `insert_order`, `remove_order`, `move_order`, `title`, `timing`, `pattern_length` and `xm_header` (XM), `sample`, `library_sample`, `recipe_sample`, the `sample_*` edits and `apply_instrument`; every field is in the [operations table](CLI.md#operations). `patch` refuses to replace an existing output file other than the source unless `--overwrite` is given.
 
 Habits that work well:
 
@@ -118,7 +118,7 @@ Habits that work well:
 - Use `write` with `lines` for a whole bar and `cells` with `step` for a line of notes on one channel; use `copy` and `move` for repeating or shifting phrases; use `transpose` for key changes.
 - Keep one patch to one musical intent and label it. Several small patches give a clearer history than one large rewrite.
 - An empty string in `cells` clears that cell; `"--- -- ..."` is an explicit empty cell.
-- `library_sample` inserts library audio by ID with the same exact-PCM rules as `samples add`; `library` defaults to `exports/sample_library`. `recipe_sample` inserts a created sample in a synthesized-only song; the `sample_*` edits and `apply_instrument` are described in [the sound workshop](CLI.md#sound-workshop-sample-editing-and-instruments).
+- `library_sample` inserts library audio by ID with the same exact-PCM rules as `samples add`; `library` defaults to the active bank, the one `samples bank` shows. `recipe_sample` inserts a created sample in a synthesized-only song; the `sample_*` edits and `apply_instrument` are described in [the sound workshop](CLI.md#sound-workshop-sample-editing-and-instruments).
 
 ## Project data and samples
 
@@ -193,7 +193,7 @@ demonstrate sample reuse. The native window now has a bottom **Song samples / Sa
 library** area with search, type/role filters, note-based audition and undoable insertion.
 The agent still uses CLI/Python; the human can choose a bank folder, reload it and add
 the same entries without narrowing the tracker. Occupied slots require an explicit
-replacement choice. The selected bank folder is stored in local desktop preferences.
+replacement choice. The bank chosen there is the active bank, so your commands use it too.
 
 ## Songs made only with created samples
 
@@ -312,7 +312,7 @@ Check `inspect` first: `channels`, `profile` and, for an XM, `format: "xm"` tell
 
 - **More channels** (MOD `6CHN`, `8CHN` ... up to 32): start the song with `chiploom new --output P.json --channels 8` (MCP `new_project`); same effects and flow rules as four channels; a patch bounds-checks the extra channels. Reference modules with two channels are editable too.
 - **XM** gives you 16-bit samples, ping-pong loops, per-sample panning, a volume column and patterns of any length from 1 to 256 rows. Remember that one XM instrument is exactly one sample, that note labels differ (`C-4` is middle C; a MOD's `C-2` is an XM `C-4`), and that the volume column is a raw hexadecimal byte (`40` sets volume 64, `C8` sets panning 8).
-- **Sample tools**: `samples add`, `library_sample`, `synth add` and `recipe_sample` work on an XM (instruments 1–128): the sample is converted exactly like `convert` converts a MOD sample (finetune `16 × MOD finetune − 20`, 8-bit, forward loop, centred) and keeps its library ID or recipe. `sample_loop|trim|gain|fade|set_pcm|match_level` and `apply_instrument` edit 8-bit MOD samples and are refused on an XM (`XM_OP_UNSUPPORTED`); `sample` can set `volume`, `finetune`, `panning`, `relative_note` and `loop_mode`.
+- **Sample tools**: `samples add`, `library_sample`, `synth add` and `recipe_sample` work on an XM (instruments 1–128): a bank entry taken from an XM stays native (16-bit, ping-pong loop, panning, relative note), any other sample is converted exactly like `convert` converts a MOD sample (finetune `16 × MOD finetune − 20`, 8-bit, forward loop, centred) and keeps its library ID or recipe. `sample_loop|trim|gain|fade|set_pcm|match_level` and `apply_instrument` edit 8-bit MOD samples and are refused on an XM (`XM_OP_UNSUPPORTED`); `sample` can set `volume`, `finetune`, `panning`, `relative_note` and `loop_mode`.
 - **An XM workflow**:
   1. Start with `chiploom new --format xm --channels 8 --rows 128 --speed 4 --bpm 140 --output P.json` (MCP `new_project` with `format`, `rows`): the speed and BPM go in the header, the song has one empty instrument and records `sample_source` like a MOD. For a synthesized-only XM use `synth palette --format xm --channels N`; a finished MOD can also be converted (`convert`, recipes and library IDs kept).
   2. Add samples with `samples add` / `library_sample` (library mode) or `synth add` / `recipe_sample` (created samples).

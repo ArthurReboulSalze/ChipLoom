@@ -6,7 +6,7 @@ measures what that brings. Weights and datasets stay on that machine and never e
 
 ## Set up
 
-A CUDA card, about 10 GB of disk (PyTorch about 3 GB, the base model 6.2 GB) and Python 3.11 or later:
+A CUDA card, about 10 GB of disk (PyTorch about 3 GB, the base model 6.2 GB) and Python 3.12 or later:
 
 ```sh
 python -m venv .venv-train          # or: uv venv .venv-train

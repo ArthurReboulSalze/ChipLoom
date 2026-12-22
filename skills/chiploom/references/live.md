@@ -100,7 +100,8 @@ metadata), and reload the file with `live open` only for those.
 ## Headless practice
 
 ```sh
-CHIPLOOM_HOME=/tmp/chiploom python -m tracker4agents live serve exports/song/project.json &
+export CHIPLOOM_HOME=/tmp/chiploom    # for every command below: without it they reach the owner's open window
+python -m tracker4agents live serve exports/song/project.json &
 # prints {"ok": true, "event": "listening", "pid": ..., "url": ...}
 python -m tracker4agents live status
 ```
