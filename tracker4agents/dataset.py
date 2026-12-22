@@ -37,6 +37,7 @@ SCHEMA = "chiploom.dataset.v1"
 SPLITS = ("train", "validation", "test")
 FILES = tuple(f"{split}.jsonl" for split in SPLITS) + ("summary.json", "manifest.json", "examples.tmp")
 CLUSTER_SHARE = 0.2          # two songs sharing this part of the smaller one's windows are one song
+CLUSTER_ROWS = 32            # copies are looked for in windows of this length, whatever length is written
 COMMONPLACE = 20             # a window found in more songs than this says nothing about who copied whom
 # Characters per token of a byte-pair tokenizer on this text (rows, note names, hexadecimal effects). A range to
 # plan with until the tokenizer of the base model measures it.
@@ -64,6 +65,12 @@ def _clusters(skeletons: list[set[bytes]]) -> list[int]:
             parent[index] = parent[parent[index]]
             index = parent[index]
         return index
+
+    # Files that hold all the same windows are one song, even when so many of them exist that each window is commonplace.
+    same: dict[frozenset, int] = {}
+    for index, hashes in enumerate(skeletons):
+        if len(hashes) >= 3:
+            parent[index] = same.setdefault(frozenset(hashes), index)
 
     for (first, second), count in shared.items():
         if count >= CLUSTER_SHARE * min(len(skeletons[first]), len(skeletons[second])):
@@ -95,7 +102,8 @@ def _prepare(output: Path, overwrite: bool) -> None:
         raise ValidationError(f"{output}: the dataset output must be a folder.", "DATASET_OUTPUT")
     if output.is_dir() and any(output.iterdir()):
         manifest = output / "manifest.json"
-        ours = False
+        # A build stopped half way leaves only files of ours, without the manifest, which is written last.
+        ours = not manifest.exists() and {item.name for item in output.iterdir()} <= set(FILES)
         if manifest.is_file():
             try:
                 ours = json.loads(manifest.read_text(encoding="utf-8")).get("schema") == SCHEMA
@@ -105,7 +113,8 @@ def _prepare(output: Path, overwrite: bool) -> None:
             raise ValidationError(f"{output}: the folder is not empty and holds no ChipLoom dataset; choose a new "
                                   "folder.", "DATASET_OUTPUT")
         if not overwrite:
-            raise ValidationError(f"{output}: a dataset is already there; pass --overwrite to rebuild it.",
+            raise ValidationError(f"{output}: a dataset or an interrupted build is already there; pass --overwrite "
+                                  "to rebuild it.",
                                   "DATASET_OUTPUT")
         for name in FILES:
             (output / name).unlink(missing_ok=True)
@@ -163,11 +172,10 @@ def build(sources: list[Path], output: Path, rows: int = 32, variants: int = 2, 
                               ("note_starts", "tuned", "anchored", "assumed", "between_notes", "folded",
                                "effects_dropped")})
                 parts = phrases.windows(source_song, rows)
-                shapes: set[bytes] = set()
+                looked_at = parts if rows == CLUSTER_ROWS else phrases.windows(source_song, CLUSTER_ROWS)
+                shapes = {_hash(shape) for window in looked_at
+                          if (shape := phrases.skeleton(window)) is not None}
                 for position, window in enumerate(parts):
-                    shape = phrases.skeleton(window)
-                    if shape is not None:
-                        shapes.add(_hash(shape))
                     window_counts["total"] += 1
                     if window.rows < min_rows:
                         window_counts["too_short"] += 1

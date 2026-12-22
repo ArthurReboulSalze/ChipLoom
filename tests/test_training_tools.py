@@ -33,6 +33,7 @@ class TrainToolsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.train = load("train")
+        cls.checkpoint = load("checkpoint")
 
     def test_batches_stay_under_the_budget_and_hold_every_example_once(self):
         source = random.Random(1)
@@ -56,10 +57,50 @@ class TrainToolsTests(unittest.TestCase):
             examples, left_out = self.train.read_examples(path, WordTokenizer(), 6, "completion")
             self.assertEqual(left_out, 1)                     # 4 + 3 words and the end token: over 6
             ids, labels = examples[0]
-            self.assertEqual(ids, [2, 3, 1, 4, 3, 0])
-            self.assertEqual(labels, [self.train.IGNORE, self.train.IGNORE, 1, 4, 3, 0])
+            self.assertEqual(list(ids), [2, 3, 1, 4, 3, 0])
+            self.assertEqual(list(labels), [self.train.IGNORE, self.train.IGNORE, 1, 4, 3, 0])
             everything, _ = self.train.read_examples(path, WordTokenizer(), 6, "all")
             self.assertEqual(everything[0][1], ids)
+
+
+    def test_a_pass_over_the_data_is_the_same_when_the_run_is_resumed(self):
+        source = random.Random(1)
+        examples = [([1] * source.randint(50, 900), []) for _ in range(300)]
+        first = self.train.epoch_batches(examples, 2000, 7, 0)
+        self.assertEqual(first, self.train.epoch_batches(examples, 2000, 7, 0))
+        self.assertNotEqual(first, self.train.epoch_batches(examples, 2000, 7, 1))
+        sizes = [len(batch) * max(len(examples[index][0]) for index in batch) for batch in first]
+        self.assertEqual(sizes[0], max(sizes))                # too little memory shows at the first step
+        self.assertEqual(sorted(index for batch in first for index in batch), list(range(300)))
+
+    def test_evaluation_examples_are_spread_over_the_songs(self):
+        songs = [f"S{index // 40}" for index in range(400)]   # ten songs, one after the other
+        self.assertEqual(len(set(self.train.spread(songs, 20))), 10)
+        self.assertEqual(self.train.spread(songs, 0), songs)
+        self.assertEqual(self.train.spread(songs, 1000), songs)
+
+    def test_a_state_is_replaced_whole_and_found_after_a_cut(self):
+        with tempfile.TemporaryDirectory() as folder:
+            run = Path(folder)
+            self.assertIsNone(self.checkpoint.find(run))
+            for step in (1, 2):
+                self.checkpoint.write_folder(run / "last", lambda place: self.checkpoint.describe(
+                    place, {"steps": 9}, "data", {"step": step}))
+            self.assertEqual([item.name for item in run.iterdir()], ["last"])
+            self.assertEqual(self.checkpoint.read(self.checkpoint.find(run))["progress"], {"step": 2})
+            (run / "last.new").mkdir()                        # the power went out while the next one was written
+            self.assertEqual(self.checkpoint.find(run).name, "last")
+            (run / "last").rename(run / "last.old")           # ... or between the two renames
+            self.assertEqual(self.checkpoint.find(run).name, "last.old")
+            self.checkpoint.describe(run / "last.new", {}, "data", {"step": 3})
+            self.assertEqual(self.checkpoint.read(self.checkpoint.find(run))["progress"], {"step": 3})
+
+    def test_the_options_of_a_run_are_kept_and_others_refused(self):
+        defaults = dict.fromkeys(self.checkpoint.FIXED, 0)
+        saved = {**defaults, "steps": 900, "rank": 16}
+        kept, refused = self.checkpoint.settle(defaults, defaults, saved)
+        self.assertEqual((kept, refused), (saved, []))
+        self.assertEqual(self.checkpoint.settle({**defaults, "rank": 8}, defaults, saved)[1], ["rank"])
 
 
 class SampleToolsTests(unittest.TestCase):
@@ -98,13 +139,27 @@ class WriteToolsTests(unittest.TestCase):
         self.assertEqual(first_valid(["", "", ""], header, 0, 31), ("", 3))
 
 
+    def test_a_recited_phrase_is_recognized_under_another_label_and_other_effects(self):
+        melody = load("write").melody
+        notes = ["C-5", "D-5", "E-5", "G-5", "E-5", "D-5", "C-5", "D-5"]
+        song = "\n".join(f"{32 + 2 * index} {note} lead2 v30 A04" for index, note in enumerate(notes))
+        written = "\n".join(f"{2 * index:02d} {note}" + (" lead1" if index == 0 else "") for index, note in enumerate(notes))
+        self.assertEqual(melody(song, 32), melody(written, 0))
+        self.assertNotEqual(melody(song, 32), melody(written.replace("G-5", "A-5"), 0))
+        self.assertNotEqual(melody(song, 32), melody(written.replace("lead1", "bass1"), 0))
+        beat = "\n".join(f"{4 * index:02d} C-4 kick1" for index in range(8))
+        self.assertIsNone(melody(beat, 0))                    # everyone's kick: says nothing about copying
+        self.assertIsNone(melody("", 0))
+
+
 class ModelToolsTests(unittest.TestCase):
     def test_a_compact_vocabulary_keeps_the_ignored_labels_and_counts_unknown_tokens(self):
         models = load("models")
         examples = [([500, 7, 9], [-100, 7, 9]), ([7, 1234], [-100, 1234])]
         unknown = models.compact(examples, {7: 1, 9: 2, 500: 3}, -100)
         self.assertEqual(unknown, 1)
-        self.assertEqual(examples, [([3, 1, 2], [-100, 1, 2]), ([1, models.UNKNOWN], [-100, models.UNKNOWN])])
+        self.assertEqual([(list(ids), list(labels)) for ids, labels in examples],
+                         [([3, 1, 2], [-100, 1, 2]), ([1, models.UNKNOWN], [-100, models.UNKNOWN])])
 
 
 if __name__ == "__main__":

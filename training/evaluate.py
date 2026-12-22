@@ -32,7 +32,8 @@ def score(writer: PhraseModel, examples: list, batch_tokens: int) -> dict:
             mask = torch.zeros((len(indices), longest), dtype=torch.long)
             for row, index in enumerate(indices):
                 tokens, targets = examples[index]
-                ids[row, :len(tokens)], labels[row, :len(targets)] = torch.tensor(tokens), torch.tensor(targets)
+                ids[row, :len(tokens)] = torch.frombuffer(tokens, dtype=torch.int32)
+                labels[row, :len(targets)] = torch.frombuffer(targets, dtype=torch.int32)
                 mask[row, :len(tokens)] = 1
             hidden = writer.model.model(input_ids=ids.to("cuda"), attention_mask=mask.to("cuda")).last_hidden_state[:, :-1]
             targets = labels[:, 1:].to("cuda")

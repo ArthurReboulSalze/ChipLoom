@@ -101,6 +101,15 @@ class PitchAndRoleTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertIsNone(phrases.skeleton(phrases.windows(phrases.song(lead_and_drum()))[2]))   # two notes
 
+    def test_a_drum_between_the_notes_does_not_hide_a_transposed_copy(self):
+        def window(shift: int) -> phrases.Window:
+            events = [phrases.Event(row, 60 if row % 4 else 40 + shift + row, 1 if row % 4 else 2, True)
+                      for row in range(0, 32, 2)]
+            return phrases.Window(0, 0, 31, 32, 64, 6, 125, [events])
+
+        self.assertIsNotNone(phrases.skeleton(window(0)))
+        self.assertEqual(phrases.skeleton(window(0)), phrases.skeleton(window(5)))
+
 
 class TextTests(unittest.TestCase):
     def xm_song(self) -> Module:

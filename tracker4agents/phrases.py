@@ -349,16 +349,18 @@ def example_text(source: Song, before: Window | None, now: Window, order: list[i
 
 def skeleton(window: Window, minimum: int = 12) -> str | None:
     """The rhythm and intervals of the window per channel, without instruments, effects or key: what two copies
-    of one song share whatever their samples and transposition. None under `minimum` note starts."""
+    of one song share whatever their samples and transposition. An interval is counted from the last note of the same
+    sample: from a drum to a bass it would change with the key. None under `minimum` note starts."""
     parts = []
     for events in window.channels:
-        line, previous = [], None
+        line: list[str] = []
+        previous: dict[int, int] = {}
         for event in events:
             if event.note == KEY_OFF:
                 line.append(f"{event.row - window.first}=")
             elif event.note is not None:
-                line.append(f"{event.row - window.first}:{0 if previous is None else event.note - previous}")
-                previous = event.note
+                line.append(f"{event.row - window.first}:{event.note - previous.get(event.slot, event.note)}")
+                previous[event.slot] = event.note
         if line:
             parts.append(" ".join(line))
     return "|".join(sorted(parts)) if window.note_starts >= minimum else None

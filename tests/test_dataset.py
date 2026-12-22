@@ -7,8 +7,10 @@ from contextlib import redirect_stderr, redirect_stdout
 import math
 from pathlib import Path
 import random
+import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from tracker4agents import cli, dataset, formats, phrases
@@ -44,6 +46,7 @@ class BuildTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.folder = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, cls.folder, True)
         sources = cls.folder / "modules"
         sources.mkdir()
         for seed in range(1, 7):
@@ -88,6 +91,30 @@ class BuildTests(unittest.TestCase):
             expected = {entry["id"] for entry in self.manifest["songs"] if entry["split"] == split}
             self.assertEqual({record["song"] for record in records(self.output, split)}, expected)
 
+    def test_copies_are_found_whatever_the_length_of_the_windows(self):
+        for rows in (8, 16, 64):
+            summary = dataset.build([self.sources], self.folder / f"rows-{rows}", rows=rows, variants=1)
+            self.assertEqual(summary["songs"]["clusters"], 7, rows)
+
+    def test_a_window_held_out_and_trained_on_is_counted(self):
+        """What `also_in_training` is for: without clusters, a song and its copy can land on both sides."""
+        folder = self.folder / "leak"
+        folder.mkdir()
+        song = tune(1)
+        (folder / "a.mod").write_bytes(formats.encode(song))
+        song.orders = [1, 0, 1, 0]
+        (folder / "b.mod").write_bytes(formats.encode(song))
+        (folder / "c.mod").write_bytes(formats.encode(tune(3)))
+        with patch.object(dataset, "_clusters", lambda skeletons: list(range(len(skeletons)))):
+            leaks = [dataset.build([folder], self.folder / f"leak-{seed}", test_percent=34, validation_percent=0,
+                                   seed=seed)["held_out"]["also_in_training"] for seed in range(6)]
+        self.assertGreater(max(leaks), 0)
+        self.assertEqual(dataset.build([folder], self.folder / "no-leak", test_percent=34)["songs"]["clusters"], 2)
+
+    def test_many_files_of_one_song_are_one_cluster(self):
+        many = [{b"a", b"b", b"c"} for _ in range(dataset.COMMONPLACE + 5)]
+        self.assertEqual(set(dataset._clusters([*many, {b"x", b"y", b"z"}])), {0, len(many)})
+
     def test_examples_are_phrase_text_without_names(self):
         record = records(self.output, "train")[0]
         self.assertEqual(set(record), {"id", "song", "format", "channels", "rows", "prompt", "completion"})
@@ -122,6 +149,7 @@ class BuildTests(unittest.TestCase):
 class GuardTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
         self.source = self.folder / "one.mod"
         self.source.write_bytes(formats.encode(tune(1)))
 
@@ -143,6 +171,16 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "DATASET_OUTPUT")
         dataset.build([self.source], target, overwrite=True, rows=64)
         self.assertEqual(json.loads((target / "summary.json").read_text(encoding="utf-8"))["options"]["rows"], 64)
+
+    def test_an_interrupted_build_can_be_started_again(self):
+        target = self.folder / "dataset"
+        target.mkdir()
+        (target / "examples.tmp").write_text("half a line", encoding="utf-8")
+        with self.assertRaises(ValidationError) as caught:
+            dataset.build([self.source], target)
+        self.assertIn("--overwrite", str(caught.exception))
+        dataset.build([self.source], target, overwrite=True)
+        self.assertFalse((target / "examples.tmp").exists())
 
     def test_bad_inputs_and_options_are_refused_before_anything_is_written(self):
         target = self.folder / "nothing"

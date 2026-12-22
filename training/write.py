@@ -6,13 +6,15 @@
 The song starts from nothing (`start`). For each window of rows the model receives the window it wrote before
 and, one channel at a time, the header of the channel with the instruments chosen in `--layout`; it writes the
 lines of that channel knowing the channels already written. Three answers are drawn at once and the first one that
-holds an event, is valid phrase text, stays in the rows of the window and uses only its instruments is kept (else the channel is empty).
+holds an event, is valid phrase text, stays in the rows of the window and uses only its instruments is kept (else
+the channel is empty).
 
 The instruments are the entries of a palette of a ChipLoom bank (`--bank`, default: a starter bank built in the
 output folder; `--palette`): one per role, tuned by measurement, so the heard pitches of the text land on the
 right written notes. The folder receives `<name>.project.json` (validated), `<name>.phrases.txt` (what the model
 wrote) and `summary.json`: tries, changes made while converting, and, with `--dataset`, how many written
-channels are a plain copy of a channel of the training songs. Export and render it with the normal commands.
+channels play the notes of a channel of the training songs, among those long enough to tell. Export and render it
+with the normal commands.
 
 A demonstration of the chain, not a finished composer. Needs the training environment and the checkout.
 """
@@ -34,17 +36,26 @@ from tracker4agents.model import Module, Pattern, Sample, validate  # noqa: E402
 from tracker4agents.sample_library import SampleLibrary  # noqa: E402
 
 
-def relative(lines: str, first: int) -> str:
-    """The lines of a block with rows counted from the start of their window, to compare blocks across songs."""
-    result = []
+COPY_NOTES, COPY_KINDS = 8, 3   # a shorter or plainer block (a kick on every beat) is commonplace, not copied
+
+
+def melody(lines: str, first: int) -> str | None:
+    """What a block plays: the row in its window, the note and the role of every note start. Effects, volumes and the
+    numbers of the labels are left out: `lead2` in one song is `lead1` in another, and a changed volume does not make
+    a phrase new. None for a block too short or too plain to say who copied whom."""
+    result, kinds, label = [], set(), ""
     for line in lines.strip().split("\n"):
-        row, _, rest = line.partition(" ")
-        result.append(f"{int(row) - first} {rest}" if row.isdigit() else line)
-    return "\n".join(result)
+        row, *rest = line.split(" ")
+        named = [part for part in rest if phrases.LABEL_TEXT.fullmatch(part)]
+        label = named[0].rstrip("0123456789") if named else label
+        if row.isdigit() and rest and phrases.NOTE_TEXT.fullmatch(rest[0]):
+            result.append(f"{int(row) - first} {rest[0]} {label}")
+            kinds.add((rest[0], label))
+    return "\n".join(result) if len(result) >= COPY_NOTES and len(kinds) >= COPY_KINDS else None
 
 
 def training_blocks(dataset: Path) -> set[str]:
-    """Every channel of every training window that starts at least four notes, rows made relative."""
+    """What every channel of every training window plays (`melody`)."""
     known = set()
     for line in (dataset / "train.jsonl").read_text(encoding="utf-8").splitlines():
         record = json.loads(line)
@@ -52,9 +63,9 @@ def training_blocks(dataset: Path) -> set[str]:
         body = record["completion"][:record["completion"].rindex("end\n")]
         starts = [match.start() for match in HEADER.finditer(body)] + [len(body)]
         for begin, finish in zip(starts, starts[1:]):
-            lines = body[begin:finish].partition("\n")[2]
-            if sum(len(line.split(" ")) > 1 and "-" in line.split(" ")[1] or "#" in line for line in lines.split("\n")) >= 4:
-                known.add(relative(lines, first))
+            played = melody(body[begin:finish].partition("\n")[2], first)
+            if played:
+                known.add(played)
     return known
 
 
@@ -126,7 +137,8 @@ def main() -> int:
     writer.torch.manual_seed(args.seed)
 
     known = training_blocks(args.dataset) if args.dataset else None
-    counts = {"channel_windows": 0, "invalid_answers": 0, "left_empty": 0, "copies_of_training_channels": 0, "new_tokens": 0}
+    counts = {"channel_windows": 0, "invalid_answers": 0, "left_empty": 0,
+              "compared_channels": 0, "copies_of_training_channels": 0, "new_tokens": 0}
     changes: dict[str, int] = {}
     text, before, started = [], None, time.perf_counter()
     for pattern in range(args.patterns):
@@ -148,8 +160,9 @@ def main() -> int:
                 used = list(dict.fromkeys(event["label"] for event in parsed["events"] if event["label"]))
                 blocks.append(f"ch{channel + 1}:" + "".join(f" {label}" for label in used) + ("\n" + answer if answer else ""))
                 counts["channel_windows"] += 1
-                if known is not None and answer and relative(answer, first) in known:
-                    counts["copies_of_training_channels"] += 1
+                played = melody(answer, first) if known is not None else None
+                counts["compared_channels"] += played is not None
+                counts["copies_of_training_channels"] += played is not None and played in known
                 for key, value in phrases.write_block(module, pattern, channel, parsed, slots, bases).items():
                     changes[key] = changes.get(key, 0) + value
             window_text = "\n".join(blocks) + "\n"

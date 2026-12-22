@@ -27,10 +27,30 @@ instead of crawling (the scripts cap their video memory to what is free).
 2. `training/tokens.py DATASET --model BASE` counts the real tokens of the examples.
 3. `training/train.py DATASET --model BASE --output RUN --steps N` trains the adapter; `--scratch` trains a small
    Transformer from nothing on the same data as a control. `log.jsonl` and `summary.json` hold the speed and the losses.
+   A run longer than a night is described below.
 4. `training/evaluate.py DATASET --model BASE --adapter RUN/adapter --scratch RUN2/scratch` compares them on songs the
    training never saw.
 5. `training/sample.py` asks a model to write one channel of held-out windows and checks the format of its answers.
 6. `training/write.py` lets a model write a short song from nothing into a validated project.
+
+## Several nights
+
+```sh
+python training/train.py DATASET --model BASE --output RUN --passes 1 --hours 8 --evaluate-every 1000 --evaluation-examples 300
+python training/train.py DATASET --model BASE --output RUN --resume --hours 8 --evaluate-every 1000     # the next night
+```
+
+`--passes 1` sets the length of the whole run (one reading of every example); `--hours` ends the night. The run writes
+its state in `RUN/last/` every `--save-every` steps (250) and when it stops: weights, optimizer, learning rate and place
+in the data. `--resume` goes on exactly where it was; the options that decide what is trained are those of the first
+night, and others are refused. To take the machine back earlier, create an empty file named `STOP` in `RUN` or press
+Ctrl+C: the current step ends and the state is saved. After a power cut, at most `--save-every` steps are lost.
+
+`RUN/adapter/` holds the weights of the best evaluation so far, so a song can be written after the first night. The
+learning rate only comes down at the end of the whole run: a half-finished run is not at its best yet.
+
+Checked on 22 December 2026 with a tiny model on the processor (`--device cpu`): a run stopped twice and resumed ends
+with exactly the weights of a run that never stopped. The resume has not been exercised on the 3B model yet.
 
 ## First measurements (3 December 2026, RTX 3090, 49 reference modules, 2,606 training examples)
 

@@ -7,6 +7,7 @@ into the same tokens, so the losses of the three kinds can be compared token by 
 """
 from __future__ import annotations
 
+from array import array
 import json
 import os
 from pathlib import Path
@@ -20,8 +21,8 @@ def compact(examples: list, lookup: dict[int, int], ignore: int) -> int:
     unknown = 0
     for position, (ids, labels) in enumerate(examples):
         unknown += sum(token not in lookup for token in ids)
-        examples[position] = ([lookup.get(token, UNKNOWN) for token in ids],
-                              [label if label == ignore else lookup.get(label, UNKNOWN) for label in labels])
+        examples[position] = (array("i", [lookup.get(token, UNKNOWN) for token in ids]),
+                              array("i", [label if label == ignore else lookup.get(label, UNKNOWN) for label in labels]))
     return unknown
 
 
