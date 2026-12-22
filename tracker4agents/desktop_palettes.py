@@ -239,7 +239,7 @@ class PalettePanel(QWidget):
                                               window.t("Some entries are outside the MOD profile. Prepare compatible "
                                                        "copies for this song? The bank originals are kept."), yes | no, no)
                 return self.use_in_song(True) if answer == yes else None
-            self.report.setText(str(exc))
+            self.report.setText(window.error_detail(exc))
             window.message("Cannot use this palette: {detail}", True, detail=exc)
             return None
         except (OSError, ValueError) as exc:

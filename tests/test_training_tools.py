@@ -89,6 +89,15 @@ class SampleToolsTests(unittest.TestCase):
         self.assertEqual(self.sample.check(header, "", 32, 63)["events"], 0)
 
 
+class WriteToolsTests(unittest.TestCase):
+    def test_an_empty_answer_never_hides_a_written_one(self):
+        first_valid = load("write").first_valid
+        header, good = "ch1: kick1 snare1", "00 C-4 kick1\n04 C-4 snare1"
+        self.assertEqual(first_valid(["", good, "08 C-4 kick1"], header, 0, 31), (good, 1))
+        self.assertEqual(first_valid(["the drums", "40 C-4 kick1", good], header, 0, 31), (good, 2))
+        self.assertEqual(first_valid(["", "", ""], header, 0, 31), ("", 3))
+
+
 class ModelToolsTests(unittest.TestCase):
     def test_a_compact_vocabulary_keeps_the_ignored_labels_and_counts_unknown_tokens(self):
         models = load("models")

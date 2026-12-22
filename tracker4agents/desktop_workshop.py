@@ -9,6 +9,10 @@ are offered as explicit choices.
 
 `LevelsPanel` lists each song sample's loudness against its role's target (`loudness.py`) with a Match button.
 `SampleWorkshop` hosts them with the Tuning page (`desktop_tuning.TuningPanel`) behind an Edit / Levels / Tuning switch.
+
+Relies on: window.apply_sample, window.audition_wav, window.document, window.module_format,
+window.palette_colors, window.play_sample, window.run_patch, window.sample_browser, window.sample_summary,
+window.samples and the text helpers (`_button`, `_label`, `message`, `t`).
 """
 
 from __future__ import annotations
@@ -353,6 +357,8 @@ class SampleEditor(QWidget):
         for kind in self.OPS:
             self.listen[kind].setToolTip(t("Hear the edited copy and read what would change. The song is not touched."))
             self.apply[kind].setToolTip(t("Apply as one undoable change (Ctrl+Z)."))
+        for control in (self.wave, *self.selection_buttons):   # no tip of their own: forget the XM one below
+            control.setToolTip("")
         if self.window.module_format == "xm":   # the core refuses these edits on an XM: say why on each control
             for control in self._edit_controls():
                 control.setToolTip(t(XM_REFUSED_TIP))
@@ -627,7 +633,6 @@ class LevelsPanel(QWidget):
         self.window = window
         self.setObjectName("levelsPanel")
         self._cache: dict = {}
-        self._reference_cache: dict = {}
         self._stale = True
         self.rows: list[dict] = []
         layout = QVBoxLayout(self)
@@ -675,14 +680,10 @@ class LevelsPanel(QWidget):
     def reference(self) -> dict:
         """Targets: the sample bank in the Sample library tab when it exists, otherwise the built-in defaults."""
         path = self.window.sample_browser.library_path
-        key = str(path)
-        if key not in self._reference_cache:
-            try:
-                reference = synth_tools.resolve_reference("library" if synth_tools.library_exists(path) else "defaults", path)
-            except (ValidationError, OSError, ValueError, KeyError):
-                reference = synth_tools.resolve_reference("defaults")
-            self._reference_cache = {key: reference}
-        return self._reference_cache[key]
+        try:
+            return synth_tools.resolve_reference("library" if synth_tools.library_exists(path) else "defaults", path)
+        except (ValidationError, OSError, ValueError, KeyError):
+            return synth_tools.resolve_reference("defaults")
 
     def invalidate(self):
         """The song, the language or the bank changed: rebuild when the view is on screen."""

@@ -45,7 +45,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     sync.add_argument("--label", help="Label prefix of the patches (default: Sync).")
     sync.add_argument("--author", default="agent", help="Who is editing (default: agent).")
     sync.add_argument("--library", type=Path,
-                      help="Sample library for library samples (default exports/sample_library).")
+                      help="Sample bank for library samples (default: the active bank).")
     changes = command("changes", "Journal of edits (human and agent) after a revision.")
     changes.add_argument("--since", type=int, default=0)
     changes.add_argument("--author")

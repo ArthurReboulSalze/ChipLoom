@@ -1,6 +1,8 @@
 """Sample editing on copies: loop, trim, gain, fade, drawn PCM, level matching, provenance and the helpers."""
 from __future__ import annotations
 
+import atexit
+import shutil
 import contextlib
 import io
 import json
@@ -17,6 +19,11 @@ from tracker4agents.errors import error_code
 from tracker4agents.model import Module, Pattern, Sample, ValidationError, cell, validate
 from tracker4agents.patch import OPERATIONS, apply_ops, merge_modules
 from tracker4agents.sample_source import SampleSourceError
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 CYCLE = (0, 40, 80, 120, 80, 40, 0, -40, -80, -120, -80, -40) * 4  # 48 bytes, a looped wave

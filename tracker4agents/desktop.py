@@ -149,7 +149,12 @@ class TrackerWindow(WindowLayoutMixin, MenuBarMixin, PreferencesMixin, FileActio
         self.table.setFocus()   # keys play and type in the grid from the start; no button shows a focus ring
 
     def t(self, source, **values):
-        return translate(self.language, source, **values)
+        return translate(self.language, source, **{key: self.error_detail(value) if isinstance(value, BaseException) else value
+                                                   for key, value in values.items()})
+
+    def error_detail(self, error) -> str:
+        """The text of an error in the interface language (core messages are partly written in French)."""
+        return error_text(self.language, error)
 
     def _bind(self, target, source, method="setText"):
         self._bindings.append((target, source, method))

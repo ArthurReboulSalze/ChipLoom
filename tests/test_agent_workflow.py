@@ -1,4 +1,6 @@
 """Regressions from the first external Hermes composition session."""
+import atexit
+import os
 import copy
 import io
 import json
@@ -11,6 +13,11 @@ from contextlib import redirect_stdout, redirect_stderr
 
 from tracker4agents import audio, cli, demo, mod, project
 from tracker4agents.model import Module, Pattern, Sample, ValidationError, cell
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 
 class AgentDiagnosticsTests(unittest.TestCase):

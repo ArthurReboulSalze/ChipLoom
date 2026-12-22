@@ -24,11 +24,12 @@ atexit.register(shutil.rmtree, _LIVE_HOME, True)
 try:
     from PySide6.QtCore import QEvent, Qt
     from PySide6.QtGui import QFontDatabase, QGuiApplication, QKeyEvent
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QMessageBox
     from tracker4agents.desktop import TrackerWindow
 except ModuleNotFoundError:
     TrackerWindow = Qt = None
 
+from tracker4agents import sample_tools
 from tracker4agents.desktop_input import (format_block, hex_digit, note_name, parse_block, resolve_layout,
                                           semitone, valid_layout)
 from tracker4agents.desktop_services import AppState
@@ -583,6 +584,30 @@ class EditingTests(unittest.TestCase):
         self.assertEqual(window.document.module.patterns[0].get(1, 0).note, "C-2")
         self.assertNotIn("conflict", window.statusBar().currentMessage())
         self.wait_until(lambda: window._audio_ready and not window._loading_audio)
+
+    def test_an_agent_version_that_cannot_be_merged_is_reported_and_not_lost(self):
+        window = self.window
+        agent = Document.open(self.path)
+        slots = len(agent.module.samples)
+        added = [{"op": "sample_set_pcm", "slot": slots + 1, "name": "New", **sample_tools.pcm_fields((0, 0, 50, -50) * 8)}]
+        self.patch(added, "New slot")
+        window.save_project()
+        self.assertEqual(len(window.document.module.samples), slots + 1)
+        self.patch([{"op": "set", "pattern": 0, "row": 9, "channel": 0, "cell": f"C-2 {slots + 1:02X} ..."}], "Play it")
+        mine = fingerprint(window.document.module)
+        agent.save_project(self.path)                       # the agent's file no longer holds the slot my note plays
+        theirs = self.path.read_bytes()
+        self.assertEqual(window.sync.check(), "error")
+        self.assertIn("does not fit your edits", window.statusBar().currentMessage())
+        self.assertEqual(fingerprint(window.document.module), mine)
+        self.assertEqual(window.sync.check(), "error")      # still pending, not forgotten
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question:
+            window.save_project()
+        self.assertTrue(question.called)
+        self.assertEqual(self.path.read_bytes(), theirs)
+        self.patch([{"op": "clear", "pattern": 0, "row": 9, "rows": 1, "channel": 0, "channels": 1}], "Remove it")
+        self.assertIn(window.sync.check(), ("merge", "reload"))     # my note is gone: the agent's version fits now
+        self.assertFalse(window.sync.refused)
 
     def test_half_written_file_is_reported_and_retried_when_it_changes(self):
         window = self.window

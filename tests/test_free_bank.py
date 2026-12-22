@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import random
 import tempfile
+import tracemalloc
 import unittest
 from unittest.mock import patch
 import wave
@@ -130,6 +131,19 @@ class FlacTests(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 flac.decode(good[:size])
 
+    def test_samples_that_outgrow_their_bit_depth_are_refused_at_once(self):
+        """Predictions that double at each step would fill the memory long before the MD5 is compared."""
+        bits = "0" + "100000" + "0" + format(1, "016b")                      # order 1, first sample 1
+        bits += format(14, "04b") + format(0, "05b") + format(16383, "015b")   # 15-bit coefficient 16383, no shift
+        bits += "00" + "0000" + "0000" + "1" * 4095                           # residuals: all zero
+        body = int(bits + "0" * (-len(bits) % 8), 2).to_bytes((len(bits) + 7) // 8, "big")
+        facts = (48000 << 44 | 15 << 36 | 4096).to_bytes(8, "big")
+        data = b"fLaC\x80\x00\x00\x22" + b"\x10\x00" * 2 + bytes(6) + facts + bytes(16) \
+            + b"\xff\xf8\x70\x00\x00\x0f\xff\x00" + body + bytes(2)
+        with self.assertRaises(ValidationError) as caught:
+            flac.decode(data)
+        self.assertIn("outside its bit depth", str(caught.exception))
+
     def test_random_bytes_after_a_good_header_are_refused(self):
         good = plain_flac([tone(index, 440, 9000) for index in range(200)])
         source = random.Random(9)
@@ -155,6 +169,45 @@ class FlacTests(unittest.TestCase):
             result = sample_intake.add_from_wav(library, path, role="fx")
             self.assertEqual(result["entry"]["source"]["file"], "Beep.flac")
             self.assertEqual(result["tuning"]["written_c_sounds"], "A")      # C-4 plays the file at its own rate
+
+
+class ArchiveTests(unittest.TestCase):
+    def test_a_member_unpacks_no_more_than_the_archive_declares(self):
+        from tracker4agents import norms, references
+        from tracker4agents.archives import read_member
+        from tracker4agents.sample_library import _zip_members
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bomb.zip"
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("song.mod", bytes(20_000_000))
+            real, declared = (20_000_000).to_bytes(4, "little"), (1000).to_bytes(4, "little")
+            data = path.read_bytes()
+            self.assertEqual(data.count(real), 2)                     # the local and the central header
+            path.write_bytes(data.replace(real, declared))
+            tracemalloc.start()
+            try:
+                with zipfile.ZipFile(path) as archive, self.assertRaises(zipfile.BadZipFile):
+                    read_member(archive, archive.infolist()[0])
+                self.assertLess(tracemalloc.get_traced_memory()[1], 2_000_000)
+            finally:
+                tracemalloc.stop()
+            for read in (lambda: _zip_members(path.read_bytes()), lambda: list(norms._payloads(path)),
+                         lambda: references.analyze_source(path)):
+                with self.assertRaises(ValueError):
+                    read()
+
+    def test_only_stored_and_deflated_members_are_read(self):
+        from tracker4agents.archives import read_member
+        for method, readable in ((zipfile.ZIP_STORED, True), (zipfile.ZIP_DEFLATED, True), (zipfile.ZIP_BZIP2, False)):
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", method) as archive:
+                archive.writestr("a.mod", b"notes" * 100)
+            with zipfile.ZipFile(buffer) as archive:
+                if readable:
+                    self.assertEqual(read_member(archive, archive.infolist()[0]), b"notes" * 100)
+                else:
+                    with self.assertRaises(zipfile.BadZipFile):
+                        read_member(archive, archive.infolist()[0])
 
 
 class PackTests(unittest.TestCase):

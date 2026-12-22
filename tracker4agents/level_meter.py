@@ -1,4 +1,7 @@
-"""Stereo RMS/peak display, fed by the real-time engine or by the rendered WAV being played."""
+"""Stereo RMS/peak display, fed by the real-time engine or by the rendered WAV being played.
+
+Relies on: window.palette_colors.
+"""
 
 from array import array
 import math

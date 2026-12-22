@@ -17,8 +17,10 @@ TOPICS = [
                 "audio copy."),
          "fr": ("Enregistrer et exporter", "Ctrl+S enregistre le projet modifiable ; Fichier > Exporter écrit le vrai "
                 "MOD ou XM et une copie audio.")},
-        {"en": ("Start a new song", "File > New, then choose Library or Synthesized in the header."),
-         "fr": ("Nouveau morceau", "Fichier > Nouveau, puis choisis Bibliothèque ou Synthé dans l'en-tête.")},
+        {"en": ("Start a new song", "Create tab > Start a synthesized song…, or ask your agent for a new project and open it "
+                "with File > Open. The header says which samples it takes."),
+         "fr": ("Nouveau morceau", "Onglet Créer > Démarrer un morceau synthétisé…, ou demande un nouveau projet à ton agent et "
+                "ouvre-le avec Fichier > Ouvrir. L'en-tête dit quels samples il accepte.")},
     ]),
     ("notes", "keys", {"en": "Writing notes", "fr": "Écrire des notes"}, [
         {"en": ("Ctrl+E", "Edit mode: the piano keys enter notes. Lower row = base octave, upper row = the next; "

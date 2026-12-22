@@ -1,6 +1,9 @@
 """CLI contracts for patch, inspect --grid, report and feedback."""
 from __future__ import annotations
 
+import atexit
+import os
+import shutil
 import contextlib
 import io
 import json
@@ -9,6 +12,11 @@ import tempfile
 import unittest
 
 from tracker4agents import cli, mod, project
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -114,6 +122,32 @@ class CliCommandTests(unittest.TestCase):
         self.assertEqual(mod.encode(project.load(output)), mod.encode(project.load(self.source)))
         status, result = run("feedback", self.source, "--text", "", "--output", self.directory / "empty.json")
         self.assertEqual(status, 2)
+
+
+class HelpTests(unittest.TestCase):
+    def test_every_command_and_option_says_what_it_does_in_english(self):
+        import argparse
+        import re
+        from tracker4agents import cli, cli_help
+
+        used = set()
+
+        def walk(parser, path):
+            for action in parser._actions:
+                if isinstance(action, argparse._SubParsersAction):
+                    described = {item.dest for item in action._choices_actions if item.help}
+                    for name, child in action.choices.items():
+                        self.assertIn(name, described, " ".join([*path, name]))
+                        walk(child, [*path, name])
+                    continue
+                name = action.option_strings[-1] if action.option_strings else action.dest
+                used.update((" ".join([*path, name]), name))
+                self.assertTrue(action.help, " ".join([*path, name]))
+                self.assertIsNone(re.search("[éèêàùçôîû]", action.help), action.help)
+            parser.format_help()          # a stray % in a text fails here
+
+        walk(cli.build_parser(), [])
+        self.assertEqual({key for key in (*cli_help.SPECIFIC, *cli_help.COMMON) if key not in used}, set())
 
 
 if __name__ == "__main__":

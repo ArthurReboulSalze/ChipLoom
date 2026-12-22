@@ -3,7 +3,8 @@
 `decode(data)` returns `(channels, rate, bits)`: one list of integers per channel, the sample rate and the bit
 depth. It reads the whole format of RFC 9639 that files on disk use: constant, verbatim, fixed and linear
 prediction subframes, both residual codings, stereo decorrelation, wasted bits, 4 to 24 bits. The MD5 of the
-audio that the encoder stored in the file is checked, so a wrong decode is refused, never returned.
+audio that the encoder stored in the file is checked, so a wrong decode is refused, never returned; the few encoders
+that store none leave nothing to check.
 
 A file is data from outside: its size, length and every field are bounded before use (`SAMPLE_FLAC`).
 """
@@ -104,14 +105,21 @@ def _residual(bits: _Bits, block: int, order: int) -> list[int]:
     return result
 
 
-def _predict(values: list[int], residual: list[int], coefficients: tuple[int, ...], shift: int) -> list[int]:
+def _predict(values: list[int], residual: list[int], coefficients: tuple[int, ...], shift: int,
+             depth: int) -> list[int]:
+    # A sample outside its bit depth means a damaged or hostile file. Checked at every step: the next samples are
+    # predicted from it, so its size would otherwise double again and again until the memory is full.
+    lowest, highest = -(1 << depth - 1), (1 << depth - 1) - 1
     order = len(coefficients)
     reversed_coefficients = coefficients[::-1]
     for extra in residual:
         total = 0
         for coefficient, value in zip(reversed_coefficients, values[-order:] if order else ()):
             total += coefficient * value
-        values.append(extra + (total >> shift))
+        result = extra + (total >> shift)
+        if not lowest <= result <= highest:
+            raise _bad("a sample is outside its bit depth")
+        values.append(result)
     return values
 
 
@@ -140,7 +148,7 @@ def _subframe(bits: _Bits, block: int, depth: int) -> list[int]:
             if precision == 16 or shift < 0:
                 raise _bad("invalid predictor")
             coefficients = tuple(bits.signed(precision) for _ in range(order))
-        values = _predict(values, _residual(bits, block, order), coefficients, shift)
+        values = _predict(values, _residual(bits, block, order), coefficients, shift, depth)
     else:
         raise _bad("reserved subframe type")
     return [value << wasted for value in values] if wasted else values

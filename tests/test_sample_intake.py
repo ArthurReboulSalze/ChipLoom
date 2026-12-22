@@ -10,6 +10,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import wave
 
 from tracker4agents import cli, mod, project, sample_intake, xm
@@ -155,6 +156,66 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(self.bank.get("SMP-0001")["name"], "warm pulse")
         self.bank.edit("SMP-0001", name="Mine")
         self.assertEqual(sample_intake.relabel(self.bank)["renamed"], 0)
+
+
+class ActiveBankIsTheDefaultTests(unittest.TestCase):
+    """Every command and operation that takes a bank uses the active one when none is given."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.folder = Path(self.temporary.name)
+        environment = mock.patch.dict(os.environ, {"CHIPLOOM_HOME": str(self.folder / "home")})
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("CHIPLOOM_BANK", None)
+        # A bank under the working directory holds other samples than the active one, under the same IDs.
+        self.other = self.bank("other", 90)
+        default = mock.patch("tracker4agents.sample_library.DEFAULT_LIBRARY", self.other.path)
+        default.start()
+        self.addCleanup(default.stop)
+        self.active = self.bank("active", 40)
+        sample_intake.set_active_library(self.active.path)
+
+    def bank(self, name: str, level: int) -> SampleLibrary:
+        library = SampleLibrary(self.folder / name)
+        library.create()
+        library.add_entry(Sample("Lead", (level, -level) * 16, 64, 0, 0, 32), "mod", "Lead", "lead")
+        return library
+
+    def test_an_insertion_and_the_levels_use_the_active_bank(self):
+        from tracker4agents.patch import apply_ops
+        from tracker4agents.report import loudness_reference
+        from tracker4agents.synth_tools import automatic_reference
+        module = Module("Song", [Sample("", ())], [Pattern()], [0], {"sample_source": "library"})
+        apply_ops(module, [{"op": "library_sample", "id": "SMP-0001"}])
+        self.assertEqual(module.samples[0].pcm[0], 40)
+        level = apply_ops(module, [{"op": "sample_match_level", "slot": 1, "role": "lead"}])[0]
+        self.assertEqual(level["reference_path"], str(self.active.path))
+        self.assertEqual(loudness_reference(module)["path"], str(self.active.path))
+        self.assertEqual(automatic_reference()["path"], str(self.active.path))
+        explicit = Module("Song", [Sample("", ())], [Pattern()], [0], {"sample_source": "library"})
+        apply_ops(explicit, [{"op": "library_sample", "id": "SMP-0001", "library": str(self.other.path)}])
+        self.assertEqual(explicit.samples[0].pcm[0], 90)
+
+    def test_without_any_bank_an_insertion_builds_the_starter_bank(self):
+        from tracker4agents.patch import apply_ops
+        with mock.patch.dict(os.environ, {"CHIPLOOM_HOME": str(self.folder / "new home")}), \
+                mock.patch("tracker4agents.sample_library.DEFAULT_LIBRARY", self.folder / "missing"):
+            module = Module("Song", [Sample("", ())], [Pattern()], [0], {"sample_source": "library"})
+            apply_ops(module, [{"op": "library_sample", "id": "SMP-0001"}])
+            self.assertEqual(module.samples[0].name, "Kick Punch")
+
+    def test_the_levels_of_a_bank_are_measured_once_until_it_changes(self):
+        from tracker4agents import loudness
+        first = loudness.reference_from_library(self.active)
+        with mock.patch.object(loudness, "measure", side_effect=AssertionError("measured again")):
+            self.assertEqual(loudness.reference_from_library(self.active), first)
+        first["groups"].clear()                       # the caller's copy: the remembered one is untouched
+        self.assertTrue(loudness.reference_from_library(self.active)["groups"])
+        self.active.add_entry(Sample("Loud", (120, -120) * 16, 64, 0, 0, 32), "mod", "Loud", "lead")
+        again = loudness.reference_from_library(self.active)["groups"]
+        self.assertEqual(sum(group["count"] for group in again.values()), 2)
 
 
 if __name__ == "__main__":

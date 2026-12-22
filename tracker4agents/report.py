@@ -325,9 +325,8 @@ def loudness_reference(module: Module, library: Path | None = None, default: Pat
     """The loudness reference for `analyze`, with `path` and `reason` saying which one and why.
 
     The same rule as `sample_match_level`, `synth add` and `synth palette` (see
-    `synth_tools.automatic_reference`): an explicit `library` wins; else the default bank
-    (`sample_library.DEFAULT_LIBRARY`, relative to the working directory, or `default`) when it exists, for
-    library and synthesized projects alike; else the fixed defaults in `loudness.DEFAULT_REFERENCE_DB`.
+    `synth_tools.automatic_reference`): an explicit `library` wins; else the active bank
+    (`sample_intake.active_library`, or `default`) when it exists, for library and synthesized projects alike; else the fixed defaults in `loudness.DEFAULT_REFERENCE_DB`.
     `module` only adds context to the reason.
     """
     from .synth_tools import automatic_reference

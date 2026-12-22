@@ -8,15 +8,15 @@ from pathlib import Path
 from . import project, synth_tools
 from .document import Document
 from .model import ValidationError, playback_plan
-from .sample_library import DEFAULT_LIBRARY
+from .sample_intake import active_library
 from .synth import recipe_types
 
 
 def _match_options(command: argparse.ArgumentParser) -> None:
     group = command.add_mutually_exclusive_group()
-    group.add_argument("--match-library", nargs="?", const=DEFAULT_LIBRARY, type=Path, metavar="PATH",
-                       help="Match loudness to the median levels of a sample bank (default bank: "
-                            f"{DEFAULT_LIBRARY}). This is the default when that bank exists; without a bank the "
+    group.add_argument("--match-library", nargs="?", const=True, type=Path, metavar="PATH",
+                       help="Match loudness to the median levels of a sample bank (without PATH: the active "
+                            "bank). This is the default when that bank exists; without a bank the "
                             "fixed reference levels are used.")
     group.add_argument("--no-match", action="store_true",
                        help="Do not match loudness: keep the stated or default volumes.")
@@ -27,7 +27,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     commands = synth.add_subparsers(dest="synth_command", required=True)
     commands.add_parser("types", help="List recipe types with parameters, ranges, defaults and purpose.")
     levels = commands.add_parser("levels", help="Reference loudness per role group, from a sample bank or defaults.")
-    levels.add_argument("--library", type=Path, help=f"Sample bank (default {DEFAULT_LIBRARY} when it exists).")
+    levels.add_argument("--library", type=Path, help="Sample bank (default: the active bank when it exists).")
     preview = commands.add_parser("preview", help="Render a recipe to a WAV at a tracker note.")
     preview.add_argument("--recipe", required=True, help="Recipe JSON, or @file.json.")
     preview.add_argument("--name", default="Preview")
@@ -61,13 +61,14 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
 
 
 def _reference(args: argparse.Namespace, volume_given: bool = False) -> tuple[str, Path | None]:
-    """(match mode, bank) from --match-library / --no-match; the default is the local bank when it exists."""
+    """(match mode, bank) from --match-library / --no-match; the default is the active bank when it exists."""
     if args.no_match or volume_given:
         return "none", None
     if args.match_library is not None:
-        return "library", args.match_library
-    if synth_tools.library_exists(DEFAULT_LIBRARY):
-        return "library", DEFAULT_LIBRARY
+        return "library", active_library() if args.match_library is True else args.match_library
+    bank = active_library()
+    if synth_tools.library_exists(bank):
+        return "library", bank
     return "defaults", None
 
 
@@ -89,7 +90,7 @@ def run(args: argparse.Namespace) -> dict:
                 "pitch": "frequency is the pitch heard when the sample plays at tracker note C-2 (period 428).",
                 "roles": synth_tools.loudness.ROLES}
     if action == "levels":
-        library = args.library if args.library is not None else DEFAULT_LIBRARY
+        library = args.library if args.library is not None else active_library()
         return synth_tools.levels(library, args.library is not None)
     if action == "preview":
         recipe = synth_tools.parse_recipe(args.recipe)

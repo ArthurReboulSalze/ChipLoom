@@ -4,7 +4,7 @@
 settings, the owner's tuning correction), auditions it (Listen, a double-click, a click when Auto-play is on, the
 piano keys) and inserts it into the open document (`insert_entry`, one undoable step). Its header names the bank
 (the active one shared with the agent, see `desktop_bank`) and switches to the Palettes page (`desktop_palettes`).
-A MOD, XM, project or WAV dropped on the tab goes to `window.bank_drop`; an entry dragged from the list to the song
+A MOD, XM, project, WAV or FLAC dropped on the tab goes to `window.bank_drop`; an entry dragged from the list to the song
 sample list is inserted there. Relies on: window.document, window.state, window.submit, window.cache,
 window.sample_player, window.meter, window.samples, window.sample_mode, window.bank_changed, window.autoplay,
 window.make_autoplay, `drag_hint`, `drag_hint_done`, `edited`, `pause_playback`, `message` and the binding helpers.
@@ -241,16 +241,15 @@ class SampleBrowser(QWidget):
 
     def set_library(self, path: Path):
         """Show `path` and make it the active bank (shared with the agent); raises when the folder is neither
-        a bank nor empty."""
-        self.library_path = Path(path).resolve()
-        self.window.state.values["sample_library"] = str(self.library_path)
+        a bank nor empty, and nothing changes then."""
+        path = Path(path).resolve()
+        sample_intake.set_active_library(path)
+        self.library_path = path
+        self.window.state.values["sample_library"] = str(path)
         self.window._save_preferences()
-        try:
-            sample_intake.set_active_library(self.library_path)
-        finally:
-            self.page = 0
-            self.reload()
-            self.window.bank_changed()
+        self.page = 0
+        self.reload()
+        self.window.bank_changed()
 
     def reload(self):
         self.debounce.stop()
@@ -351,7 +350,7 @@ class SampleBrowser(QWidget):
     # --- drops -----------------------------------------------------------------------------------------
     @staticmethod
     def dropped(event):
-        """(kind, path) of a module or WAV being dragged over the tab, else None."""
+        """(kind, path) of a module or recording being dragged over the tab, else None."""
         found = drop_kind(event.mimeData())
         return found if found and found[0] in ("module", "wav") else None
 

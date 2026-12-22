@@ -43,7 +43,7 @@ There are 59 tools.
 | `render` | no | `source`, `output` | `seconds`, `from_order`, `engine`, `mp3_output`, `mp3_normalize` | Render a MOD, XM or project to WAV (FFmpeg/libopenmpt), optionally an excerpt and an MP3 listening copy; mp3_normalize scales the copy to a -1 dBFS peak (the WAV keeps the engine's level). |
 | `preview` | no | `source`, `output` | `mp3`, `language` | Build a portable HTML listening bundle in a new directory. |
 | `lint` | yes | `source` | - | List cells whose effect does nothing or not what the score suggests (a 9xx or E5x without a note, an XM instrument number without a note, Rxy cancelled by the volume column, K00, slides with both nibbles, E9x/ECx/EDx past the row's ticks, portamento with no note, held 0xy arpeggios), with the reason. |
-| `report` | yes | `source` | `library` | Measure a composition: density, ranges, gaps, repetition, held arpeggios, estimated key, unused samples, sample sources and loudness against the reference levels (exports/sample_library when it exists, unless library is given; else fixed levels). The key estimate leaves out percussion slots. Channels count from 0. |
+| `report` | yes | `source` | `library` | Measure a composition: density, ranges, gaps, repetition, held arpeggios, estimated key, unused samples, sample sources and loudness against the reference levels (the active bank when it exists, unless library is given; else fixed levels). The key estimate leaves out percussion slots. Channels count from 0. |
 | `compare` | no | `first`, `second`, `output` | `mp3`, `language`, `seed`, `seconds`, `equalize` | Build a blind A/B listening page comparing two versions in a new directory. The X/Y answer is written to answer_key.json (path in answer_key_file), not returned; do not read it before the owner has listened. equalize=true matches both renders to the same integrated loudness. |
 | `feedback` | no | `project`, `text`, `output` | `rating`, `version`, `pattern`, `row`, `rows`, `channel`, `channels` | Record listening feedback in a project's metadata, written to a new project file; pattern (with row, rows, channel, channels) ties it to a block of the score. |
 | `migrate` | no | `source`, `output` | - | Rewrite a v1 project (or a MOD) as a compact v2 project. |
@@ -96,7 +96,7 @@ There are 59 tools.
 | `new_project` | no | `output` | `title`, `format`, `channels`, `patterns`, `rows`, `speed`, `bpm`, `sample_source` | Write a blank project to start a song: empty patterns in order, one empty sample slot, initial speed/BPM and the channel count (4 by default; 2-32, other counts than 4 use the protracker-nch-pal-v1 profile). sample_source defaults to library (fill slots with samples_add or library_sample); use synth_palette instead for a synthesized-only song. format xm writes an XM: patterns of rows rows (1-256, default 64) and speed/BPM in its header. |
 <!-- tools:end -->
 
-Not exposed (use the CLI): `demo`, `import`, `analyze`, `gui` and `live serve`.
+Not exposed (use the CLI): `demo`, `import`, `analyze`, `norms`, `dataset`, `gui`, `live serve`, `live web`, and `samples extract`, `audit` and `relabel`.
 
 ## Configuration
 
@@ -104,7 +104,7 @@ Use the interpreter of the environment where ChipLoom is installed (`pip install
 
 ### Codex CLI
 
-Verified with `codex-cli 0.155.1` (see [What was tested](#what-was-tested)). Either let Codex write the entry:
+Configuration format checked with `codex-cli 0.155.1`; no Codex session was run (see [What was tested](#what-was-tested)). Either let Codex write the entry:
 
 ```powershell
 codex mcp add chiploom -- "K:\Projects\tracker4agents\.venv\Scripts\python.exe" -m tracker4agents mcp --root "K:\Projects\tracker4agents"

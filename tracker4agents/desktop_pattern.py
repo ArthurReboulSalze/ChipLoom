@@ -3,6 +3,10 @@
 Every musical change is a `Document.patch` transaction issued through
 `TrackerWindow.apply_patch`; the model only displays (change highlights, proposal overlay, comment markers
 and tooltips from `window.comment_panel`, see desktop_comments).
+
+Relies on: window.apply_patch, window.audible, window.channel_color, window.comment_panel, window.document,
+window.edit_mode, window.edit_octave, window.edit_step, window.instrument_slot, window.jam,
+window.keyboard_layout, window.palette_colors and the text helpers (`message`, `t`).
 """
 
 from __future__ import annotations

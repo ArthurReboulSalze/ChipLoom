@@ -9,7 +9,6 @@ from pathlib import Path
 from .instruments import (DEFAULT_LIBRARY, InstrumentLibrary, from_slot, normalize, parse_phrase, summary)
 from .model import ValidationError
 from .sample_cli import load_source, run_ops
-from .sample_library import DEFAULT_LIBRARY as DEFAULT_SAMPLE_BANK
 
 
 def _folder(command: argparse.ArgumentParser) -> None:
@@ -63,7 +62,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
     apply.add_argument("--replace", action="store_true", help="Allow overwriting an occupied --slot.")
     apply.add_argument("--length", type=int, help="Rows the phrase may run (default: the phrase length).")
     apply.add_argument("--overwrite", action="store_true", help="Replace existing (non-flow) effects on the phrase rows.")
-    apply.add_argument("--library", type=Path, default=DEFAULT_SAMPLE_BANK, help="Sample bank for library instruments.")
+    apply.add_argument("--library", type=Path, help="Sample bank for library instruments (default: the active bank).")
     apply.add_argument("--label", default="Apply instrument")
     _folder(apply)
     return instruments
@@ -121,7 +120,7 @@ def run(args: argparse.Namespace) -> dict:
         op = {"op": "apply_instrument", "pattern": args.pattern, "channel": args.channel, "row": args.row,
               "note": args.note, "replace": args.replace, "overwrite": args.overwrite,
               "instrument": args.instrument if args.instrument is not None else _json_arg(args.inline),
-              "instruments": str(args.dir), "library": str(args.library)}
+              "instruments": str(args.dir), **({"library": str(args.library)} if args.library else {})}
         if args.slot is not None:
             op["slot"] = args.slot
         if args.length is not None:

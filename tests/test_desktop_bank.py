@@ -23,7 +23,7 @@ try:
 except ModuleNotFoundError:
     QApplication = None
 
-from tracker4agents import mod, sample_intake, synth_tools
+from tracker4agents import mod, sample_intake, synth_tools, xm
 from tracker4agents.desktop_services import AppState
 from tracker4agents.document import fingerprint
 from tracker4agents.model import Module, Pattern, Sample, cell
@@ -149,7 +149,7 @@ class ActiveBankTests(BankCase):
             with patch("tracker4agents.desktop_bank.QFileDialog.getExistingDirectory", return_value=str(target)) as ask:
                 window.new_starter_bank()
             self.assertEqual(Path(ask.call_args.args[2]), sample_intake.starter_path())   # proposed while it is missing
-            self.wait_until(lambda: not self.browser._loading and self.browser.total > 0)
+            self.wait_until(lambda: self.browser.library_path == target.resolve() and not self.browser._loading)
             self.assertEqual(sample_intake.active_library(), target.resolve())
         self.assertEqual(len(self.bank_entries_of(target)), 62)
         self.assertEqual(self.browser.palettes.bank.palettes()["total"], 5)
@@ -161,6 +161,7 @@ class ActiveBankTests(BankCase):
             with patch("tracker4agents.desktop_bank.QFileDialog.getExistingDirectory", return_value=str(console)) as ask:
                 window.new_console_bank()
             self.assertEqual(Path(ask.call_args.args[2]), sample_intake.generated_path("console"))
+            self.wait_until(lambda: self.browser.library_path == console.resolve())
             self.assertEqual(sample_intake.active_library(), console.resolve())
             self.assertEqual(len(self.bank_entries_of(console)), 29)
             self.assertTrue(window.open_bank(target))
@@ -183,7 +184,9 @@ class ActiveBankTests(BankCase):
             calls.append((Path(path), folder, download))
             return starter_bank.build(path)
 
-        with patch.dict(os.environ, {}, clear=False), patch.object(desktop_free_bank.free_bank, "build", build),                 patch("urllib.request.urlopen", side_effect=AssertionError("network used")),                 patch("tracker4agents.desktop_free_bank.QFileDialog.getExistingDirectory", return_value=str(target)):
+        with patch.dict(os.environ, {}, clear=False), patch("tracker4agents.free_bank.build", build), \
+                patch("urllib.request.urlopen", side_effect=AssertionError("network used")), \
+                patch("tracker4agents.desktop_free_bank.QFileDialog.getExistingDirectory", return_value=str(target)):
             os.environ.pop("CHIPLOOM_BANK", None)
             shown = []
 
@@ -200,11 +203,34 @@ class ActiveBankTests(BankCase):
                 window.new_free_bank()
             self.wait_until(lambda: self.browser.library_path == target.resolve())
             self.assertEqual(calls, [(target, None, True)])
-            with patch.object(packs, "missing", return_value=[]),                     patch.object(desktop_free_bank, "agreed", side_effect=AssertionError("asked for nothing")):
+            second = self.directory / "free again"
+            with patch.object(packs, "missing", return_value=[]), \
+                    patch("tracker4agents.desktop_free_bank.QFileDialog.getExistingDirectory", return_value=str(second)), \
+                    patch.object(desktop_free_bank, "agreed", side_effect=AssertionError("asked for nothing")):
                 window.new_free_bank()                         # the archives are there: built without a question
-            self.wait_until(lambda: len(calls) == 2)
-            self.assertEqual(calls[1], (target, None, False))
-            self.wait_until(lambda: "Cannot build" in window.statusBar().currentMessage())   # the folder is used
+            self.wait_until(lambda: self.browser.library_path == second.resolve())
+            self.assertEqual(calls[1], (second, None, False))
+            with patch.object(desktop_free_bank, "agreed", side_effect=AssertionError("asked before the folder was checked")):
+                window.new_free_bank()                         # `target` is in use: said before any question
+            self.assertIn("new or empty folder", window.statusBar().currentMessage())
+            self.assertEqual(len(calls), 2)
+
+    def test_a_refused_folder_changes_neither_the_tab_nor_the_active_bank(self):
+        window = self.window
+        photos = self.directory / "photos"
+        photos.mkdir()
+        (photos / "cat.txt").write_text("not a bank", encoding="utf-8")
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CHIPLOOM_BANK")
+            self.assertTrue(window.open_bank(self.bank_dir))
+            self.assertFalse(window.open_bank(photos))
+            self.assertIn("Cannot open this bank", window.statusBar().currentMessage())
+            self.assertEqual(window.bank_path(), self.bank_dir.resolve())
+            self.assertEqual(sample_intake.active_library(), self.bank_dir.resolve())
+            self.assertEqual(AppState(self.directory / "state").values["sample_library"], str(self.bank_dir.resolve()))
+            with patch.object(sample_intake, "set_active_library", side_effect=OSError("the disk is full")):
+                self.assertFalse(window.open_bank(self.directory / "another"))
+            self.assertIn("the disk is full", window.statusBar().currentMessage())
 
     def test_without_a_chosen_bank_the_window_builds_and_opens_the_starter_bank(self):
         cwd = os.getcwd()
@@ -352,7 +378,10 @@ class AddToBankTests(BankCase):
                                         for index in range(400)))
         self.enter(self.browser, file_mime(path))
         self.assertEqual(window.statusBar().currentMessage(), "Drop to add this recording to the bank")
-        dialog = window.bank_drop(path, run=False)
+        self.assertIsNone(window.bank_drop(path, run=False))        # decoded in the task pool, then the sheet opens
+        self.wait_until(lambda: window.recording_dialog is not None)
+        dialog = window.recording_dialog
+        path.unlink()                                               # the sheet keeps what was decoded: one read
         self.assertEqual(dialog.name.text(), "tone")
         self.assertIsNotNone(dialog.loop_start)
         self.assertEqual(dialog.loop_length.maximum(), 400)
@@ -422,6 +451,50 @@ class DropTests(BankCase):
             inserted = dialog.insert_selected()
         self.assertEqual([item["slot"] for item in inserted], [2])
         self.assertEqual(window.document.module.samples[1].pcm, self.bank.read_sample("SMP-0001").pcm)
+
+    def test_a_no_before_an_insertion_leaves_the_bank_and_the_song_alone(self):
+        window = self.window
+        other = xm.blank("Other", 4, 1)
+        other.samples = [Sample("Wide lead", (0, 20000, 0, -20000) * 16, 64, 0, 0, 64, bits=16)]
+        path = self.directory / "other.xm"
+        path.write_bytes(xm.encode(other))
+        before = fingerprint(window.document.module)
+        dialog = window.bank_drop(path, run=False, target="song")
+        self.assertEqual(dialog.selected_rows(), [0])
+        for slot, answers in ((None, [NO]), (2, [NO]), (2, [YES, NO])):       # adapt? / replace? / replace? then adapt?
+            dialog.slot_combo.setCurrentIndex(0 if slot is None else dialog.slot_combo.findData(slot))
+            with patch.object(QMessageBox, "question", side_effect=answers) as question:
+                self.assertIsNone(dialog.insert_selected())
+            self.assertEqual(question.call_count, len(answers))
+            self.assertEqual(len(self.bank_entries()), 2)
+            self.assertEqual(fingerprint(window.document.module), before)
+        with patch.object(QMessageBox, "question", side_effect=[YES, YES]) as question:
+            inserted = dialog.insert_selected()
+        self.assertEqual((question.call_count, inserted[0]["slot"], len(self.bank_entries())), (2, 2, 3))
+
+    def test_a_drag_gives_back_the_status_it_found(self):
+        window = self.window
+        window.message("Cannot read this audio file: {detail}", True, detail="broken")
+        window.statusBar().clearMessage()                           # its time is over
+        self.enter(self.browser, file_mime(self.source))
+        self.browser.dragLeaveEvent(QDragLeaveEvent())
+        self.assertEqual(window.statusBar().currentMessage(), "")
+        window.message("Project saved")
+        self.enter(window, file_mime(self.source))
+        window.dragLeaveEvent(QDragLeaveEvent())
+        self.assertEqual(window.statusBar().currentMessage(), "Project saved")
+
+    def test_errors_shown_in_the_sheets_follow_the_interface_language(self):
+        window = self.window
+        other = Module("Other", [Sample("Other lead", (0, 0) + (90, -90) * 20, 60)],
+                       [Pattern(cells={(0, 0): cell("C-2", 1)})], [0])
+        path = self.directory / "other.mod"
+        path.write_bytes(mod.encode(other))
+        dialog = window.bank_drop(path, run=False)
+        dialog.set_name(0, "A name that is far too long for a sample")
+        dialog.add_selected()
+        self.assertIn("22", dialog.status.text())
+        self.assertNotIn("maximum (aucune", dialog.status.text())
 
     def test_dropping_on_the_window_opens_a_module_and_announces_midi(self):
         window = self.window

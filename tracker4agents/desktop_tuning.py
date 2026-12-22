@@ -80,6 +80,7 @@ class TuningPanel(QWidget):
     def __init__(self, window):
         super().__init__()
         self.window = window
+        self._stale = True
         self.setObjectName("tuningPanel")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -192,7 +193,17 @@ class TuningPanel(QWidget):
         except (ValidationError, OSError):
             return None
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._stale:
+            self.load()
+
     def load(self):
+        """Show the selected sample. Measuring its pitch takes a moment on a long one-shot and every edit of the
+        song asks for it, so a hidden page only notes that it is out of date."""
+        self._stale = not self.isVisible()
+        if self._stale:
+            return
         found = self.current()
         t = self.window.t
         enabled = found is not None

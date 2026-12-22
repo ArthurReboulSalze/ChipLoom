@@ -1,6 +1,9 @@
 """The MCP stdio adapter, exercised as a real child process speaking JSON-RPC."""
 from __future__ import annotations
 
+import atexit
+import os
+import shutil
 import json
 from pathlib import Path
 import subprocess
@@ -11,6 +14,11 @@ from unittest.mock import patch
 
 from tracker4agents import project
 from tracker4agents.mcp_server import TOOLS, Server, cli_prefix
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,6 +48,46 @@ class McpProcess:
         self.process.wait(timeout=20)
         self.process.stdout.close()
         self.process.stderr.close()
+
+
+class McpRobustnessTests(unittest.TestCase):
+    """A bad argument or a defect answers one request; it never ends the server."""
+
+    def ask(self, *messages) -> list[dict]:
+        import io
+        out = io.StringIO()
+        Server().serve(io.StringIO("\n".join(json.dumps(item) for item in messages) + "\n"), out)
+        return [json.loads(line) for line in out.getvalue().splitlines()]
+
+    @staticmethod
+    def call(identifier: int, name: str, arguments: dict) -> dict:
+        return {"jsonrpc": "2.0", "id": identifier, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+
+    def test_every_declared_argument_type_can_be_checked(self):
+        from tracker4agents.mcp_server import _check
+        example = {"string": "x", "integer": 1, "number": 1.5, "boolean": True, "array": [], "object": {}}
+        for tool in TOOLS:
+            schema = {**tool["inputSchema"], "required": []}
+            for key, value in schema["properties"].items():
+                declared = value.get("type")
+                for kind in declared if isinstance(declared, list) else [declared] if declared else []:
+                    given = value["enum"][0] if "enum" in value else example[kind]
+                    self.assertEqual(_check({key: given}, schema), {key: given}, (tool["name"], key))
+
+    def test_a_bank_kind_takes_a_folder_or_true(self):
+        with patch("tracker4agents.mcp_server.run_command", return_value=(True, {"ok": True})) as run:
+            answers = self.ask(*(self.call(index, "samples_bank", arguments) for index, arguments in enumerate(
+                ({"starter": True}, {"console": "D:/banks/console"}, {"free": True}, {"starter": 3}))))
+        self.assertEqual([call.args[0][2:] for call in run.call_args_list],
+                         [["--starter"], ["--console", "D:/banks/console"], ["--free"]])
+        self.assertEqual([item["result"]["isError"] for item in answers], [False, False, False, True])
+        self.assertIn("string or boolean expected", answers[3]["result"]["structuredContent"]["message"])
+
+    def test_a_defect_in_one_call_leaves_the_server_running(self):
+        with patch("tracker4agents.mcp_server.run_command", side_effect=KeyError("broken")):
+            answers = self.ask(self.call(1, "samples_bank", {}), {"jsonrpc": "2.0", "id": 2, "method": "ping"})
+        self.assertEqual((answers[0]["id"], answers[0]["error"]["code"]), (1, -32603))
+        self.assertEqual(answers[1], {"jsonrpc": "2.0", "id": 2, "result": {}})
 
 
 class McpProtocolTests(unittest.TestCase):

@@ -10,6 +10,10 @@ With the real-time engine a key starts a voice in the audio thread (`desktop_mix
 key within a few tens of milliseconds, mixed with the song when it plays; a looped sample stops (10 ms fade) when
 the key is released and a one-shot plays to its end. Without it the existing sample player takes over, one note
 at a time. Key auto-repeat is ignored everywhere.
+
+Relies on: window.audition_wav, window.create_panel, window.document, window.edit_octave,
+window.instrument_panel, window.instrument_slot, window.keyboard_layout, window.module_format, window.rt,
+window.sample_browser, window.sample_player, window.sample_tabs, window.song_samples_page, window.table.
 """
 
 from __future__ import annotations

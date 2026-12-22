@@ -1,6 +1,8 @@
 """Instruments: validation, the instrument folder, capturing from a song, applying with the patch operation, the CLI."""
 from __future__ import annotations
 
+import atexit
+import shutil
 import contextlib
 import io
 import json
@@ -17,6 +19,11 @@ from tracker4agents.model import Module, Pattern, Sample, ValidationError, cell,
 from tracker4agents.patch import apply_ops, pattern_grid
 from tracker4agents.sample_library import SampleLibrary
 from tracker4agents.sample_source import SampleSourceError
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 WAVE = (0, 40, 80, 120, 80, 40, 0, -40, -80, -120, -80, -40) * 4
 PLUCK = {"name": "Pluck bass", "role": "bass", "tags": ["pluck", "bass"], "volume": 44,

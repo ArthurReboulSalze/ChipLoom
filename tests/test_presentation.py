@@ -48,5 +48,24 @@ class PresentationTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast(color, theme["panel"]), 4.5, (key, color))
 
 
+class InterfaceModuleTests(unittest.TestCase):
+    """The rules of AGENTS.md that keep one feature readable in one module."""
+
+    def test_interface_modules_are_short_and_say_what_they_rely_on(self):
+        import ast
+        import re
+        from pathlib import Path
+        package = Path(__file__).resolve().parents[1] / "tracker4agents"
+        for path in [*package.glob("desktop*.py"), package / "level_meter.py", *package.glob("web/*.js"), *package.glob("web/*.html")]:
+            text = path.read_text(encoding="utf-8")
+            self.assertLessEqual(len(text.splitlines()), 1500, path.name)
+            if path.suffix != ".py" or path.name == "desktop.py":
+                continue
+            described = ast.get_docstring(ast.parse(text)) or ""
+            self.assertTrue(described, path.name)
+            if re.search(r"(?<![\w.])(?:self\.)?window\.[A-Za-z_]", text):
+                self.assertIn("elies on", described, path.name)
+
+
 if __name__ == "__main__":
     unittest.main()

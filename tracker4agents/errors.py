@@ -109,7 +109,6 @@ _EXTRA_FRAGMENTS_EN: tuple[tuple[str, str], ...] = (
     ("nouveau:", "new:"),
     ("Valeur attendue : ", "Expected value: "),
     ("Nom textuel attendu.", "Expected a text name."),
-    ("Liste d'événements invalide (256 maximum).", "Invalid event list (256 maximum)."),
     (" tableau de 1 à 31 emplacements attendu", " expected an array of 1 to 31 slots"),
     (" tableau de 1 à 64 patterns attendu", " expected an array of 1 to 64 patterns"),
     (" entrées attendu", " entries expected"),

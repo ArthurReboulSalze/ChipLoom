@@ -6,8 +6,8 @@ drops anywhere on the window that has no dedicated target (the pattern grid, the
 module opens exactly like File → Open (`open_document`: the unsaved-changes prompt, the recent files, the live
 session), a MIDI file goes to `midi_dropped`, which tells the owner that ChipLoom does not read MIDI (the tool stays a
 tracker). `drag_hint(kind)` shows what a drop will do in the status bar and `drag_hint_done()` restores the
-last message; the dedicated targets (`desktop_samples.SampleBrowser`, `desktop_bank.SongSampleList`) use them too.
-Relies on: window.open_document, window.message, window._show_message, window.statusBar and window.t.
+message that was there; the dedicated targets (`desktop_samples.SampleBrowser`, `desktop_bank.SongSampleList`) use them too.
+Relies on: window.open_document, window.message, window.statusBar and window.t.
 """
 
 from __future__ import annotations
@@ -44,14 +44,25 @@ def drop_kind(mime) -> tuple[str, object] | None:
 
 class DropMixin:
     """Drops on the window itself and the drag hints (see the module docstring)."""
+    _before_hint: tuple[str, str] | None = None   # (text, style) of the status bar before the current drag
 
     def drag_hint(self, kind: str):
         """Say in the status bar what dropping here will do."""
-        self.statusBar().setStyleSheet("")
-        self.statusBar().showMessage(self.t(HINTS[kind]))
+        bar = self.statusBar()
+        if self._before_hint is None:
+            self._before_hint = (bar.currentMessage(), bar.styleSheet())
+        bar.setStyleSheet("")
+        bar.showMessage(self.t(HINTS[kind]))
 
     def drag_hint_done(self):
-        self._show_message()
+        """Give the status bar back what it showed when the drag came in: often nothing, not the last message."""
+        text, style = self._before_hint or ("", "")
+        self._before_hint = None
+        self.statusBar().setStyleSheet(style if text else "")
+        if text:
+            self.statusBar().showMessage(text, 7000)
+        else:
+            self.statusBar().clearMessage()
 
     def midi_dropped(self, path: Path):
         """A MIDI file is not a module: say so and open nothing."""

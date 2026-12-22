@@ -1,6 +1,10 @@
 """Batch edit operations: one validated transaction, grid text and three-way merge."""
 from __future__ import annotations
 
+import atexit
+import os
+import shutil
+import tempfile
 import copy
 from pathlib import Path
 import unittest
@@ -11,6 +15,11 @@ from tracker4agents.model import EMPTY, Module, Pattern, Sample, ValidationError
 from tracker4agents.patch import (
     apply_ops, cell_text, diff_modules, merge_modules, parse_cell, pattern_grid, summarize, touched,
 )
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 

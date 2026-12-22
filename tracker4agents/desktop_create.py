@@ -4,6 +4,10 @@ A recipe editor generated from `sample_tools.recipe_schema()` (one form per reci
 core enforces), an immediate and debounced audition through `sample_tools.preview_recipe` with its
 measurements, a canvas to draw a looped wave, and "Add to song" through the `recipe_sample` patch operation
 (or `sample_set_pcm` for a drawn wave kept as plain PCM). "Start a synthesized song" runs the palette flow.
+
+Relies on: window._discard_or_save, window.audition_wav, window.document, window.error_detail,
+window.module_format, window.open_module, window.palette_colors, window.run_patch, window.sample_browser and the
+text helpers (`_bind`, `_button`, `_label`, `message`, `t`).
 """
 
 from __future__ import annotations
@@ -574,7 +578,8 @@ class CreatePanel(QWidget):
     def refusal_text(self, exc: ValidationError) -> str:
         t = self.window.t
         if exc.code == "SAMPLE_SOURCE":
-            return t("This song only allows samples from its declared source, so this sound cannot be added.") + " " + str(exc)
+            return t("This song only allows samples from its declared source, so this sound cannot be added.") \
+                + " " + self.window.error_detail(exc)
         if exc.code == "SAMPLE_SLOT":
             return t("That sample slot cannot be used: {detail}", detail=exc)
         return t("This sound cannot be added: {detail}", detail=exc)

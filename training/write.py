@@ -6,7 +6,7 @@
 The song starts from nothing (`start`). For each window of rows the model receives the window it wrote before
 and, one channel at a time, the header of the channel with the instruments chosen in `--layout`; it writes the
 lines of that channel knowing the channels already written. Three answers are drawn at once and the first one that
-is valid phrase text, stays in the rows of the window and uses only its instruments is kept (else the channel is empty).
+holds an event, is valid phrase text, stays in the rows of the window and uses only its instruments is kept (else the channel is empty).
 
 The instruments are the entries of a palette of a ChipLoom bank (`--bank`, default: a starter bank built in the
 output folder; `--palette`): one per role, tuned by measurement, so the heard pitches of the text land on the
@@ -56,6 +56,18 @@ def training_blocks(dataset: Path) -> set[str]:
             if sum(len(line.split(" ")) > 1 and "-" in line.split(" ")[1] or "#" in line for line in lines.split("\n")) >= 4:
                 known.add(relative(lines, first))
     return known
+
+
+def first_valid(candidates: list[str], header: str, first: int, last: int) -> tuple[str, int]:
+    """(the first answer that is valid phrase text with at least one event, how many were refused before it); an empty
+    text when none is. An empty answer is refused like a broken one: a channel only stays silent when every draw is."""
+    refused = 0
+    for candidate in candidates:
+        result = check(header, candidate, first, last)
+        if result["parses"] and result["rows"] and result["instruments"] and result["events"]:
+            return candidate, refused
+        refused += 1
+    return "", refused
 
 
 def main() -> int:
@@ -129,16 +141,9 @@ def main() -> int:
                 answers, written = writer.generate(prompt + "".join(block + "\n" for block in blocks) + header + "\n",
                                                    3, 16 * (last - first + 1), args.temperature, args.top_p)
                 counts["new_tokens"] += written
-                answer = None
-                for candidate in map(written_block, answers):
-                    result = check(header, candidate, first, last)
-                    if answer is None and result["parses"] and result["rows"] and result["instruments"]:
-                        answer = candidate
-                    elif answer is None:
-                        counts["invalid_answers"] += 1
-                if answer is None:
-                    answer = ""
-                    counts["left_empty"] += 1
+                answer, refused = first_valid([written_block(text) for text in answers], header, first, last)
+                counts["invalid_answers"] += refused
+                counts["left_empty"] += not answer
                 parsed = phrases.parse_block(header + ("\n" + answer if answer else ""))
                 used = list(dict.fromkeys(event["label"] for event in parsed["events"] if event["label"]))
                 blocks.append(f"ch{channel + 1}:" + "".join(f" {label}" for label in used) + ("\n" + answer if answer else ""))

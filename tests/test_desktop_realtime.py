@@ -286,6 +286,35 @@ class RealtimePlaybackTests(unittest.TestCase):
         self.pause(.1)
         self.assertTrue(4800 <= rt.position_ms() < 7000, rt.position_ms())
 
+    def test_a_stop_during_a_jam_lets_the_next_key_sound(self):
+        rt = self.window.rt
+        voice = Sample("Voice", (60, -60) * 200, 64, 0, 0, 400)
+        rt.jam_on(1, "C-2", voice)
+        self.assertTrue(rt.wait_idle())
+        rt.jam_clear()                                      # the note is over, its tail still queued
+        rt.stop()
+        self.assertTrue(rt.wait_idle())
+        opened = len(FakeSink.instances)
+        rt.jam_on(2, "E-2", voice)
+        self.assertTrue(rt.wait_idle())
+        self.assertGreater(len(FakeSink.instances), opened)
+        self.assertTrue(rt.jam_active)
+        rt.jam_clear()
+
+    def test_an_unexpected_error_in_the_audio_thread_is_reported_and_counted(self):
+        window, rt = self.window, self.window.rt
+        failures = []
+        rt.failed.connect(lambda text, fatal: failures.append((text, fatal)))
+        with patch.object(desktop_playback.AudioCore, "cmd_volume", side_effect=AttributeError("no sink")):
+            rt.set_volume(.5)
+            self.assertTrue(rt.wait_idle())
+        self.wait_until(lambda: failures)
+        self.assertEqual(failures[0], ("no sink", False))
+        if window.rt is rt:
+            window.seek_to(5000)
+            self.assertTrue(rt.wait_idle())                 # the count of handled commands did not fall behind
+            self.assertEqual(rt.position_ms(), 5000)
+
     # --- edits ---------------------------------------------------------------------------
     def test_an_edit_while_playing_reloads_the_engine_instantly_and_keeps_playing(self):
         window, rt = self.window, self.window.rt

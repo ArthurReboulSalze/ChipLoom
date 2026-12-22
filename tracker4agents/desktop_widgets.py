@@ -1,4 +1,7 @@
-"""Small shared Qt widgets and helpers for the desktop window."""
+"""Small shared Qt widgets and helpers for the desktop window.
+
+Relies on: window.palette_colors and the text helpers (`t`).
+"""
 
 from __future__ import annotations
 

@@ -353,8 +353,9 @@ def build_sample(instrument: dict, library: Path | str | None = None,
     if spec["kind"] == "library":
         sample = _library_copy(module, spec["library_id"])  # the song already holds it: no bank needed
         if sample is None:
-            from .sample_library import DEFAULT_LIBRARY as DEFAULT_BANK, SampleLibrary
-            bank = Path(library or DEFAULT_BANK)
+            from .sample_intake import active_library
+            from .sample_library import SampleLibrary
+            bank = Path(library or active_library())
             if not (bank / "library.json").is_file():
                 raise ValidationError(f"No sample bank at {bank}: instrument {instrument.get('id') or instrument['name']!r} "
                                       f"uses library sample {spec['library_id']}. Pass the bank folder in 'library'.",

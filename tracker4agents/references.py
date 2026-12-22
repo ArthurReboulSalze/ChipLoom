@@ -9,12 +9,12 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import zipfile
 
 from . import audio, mod
+from .archives import read_member
 from .i18n import error_text
 from .model import playback_plan
 from .reference_layout import MAX_ARCHIVE, MAX_FILE, parse_layout
@@ -105,7 +105,7 @@ def analyze_bytes(raw: bytes, name: str, probe: bool = False) -> dict:
     except ValueError as exc:
         result.update(editable_in_current_profile=False, compatibility_error=error_text("en", exc))
     if probe:
-        executable = shutil.which("ffprobe")
+        executable = audio.find_tool("ffprobe")
         if not executable:
             raise RuntimeError("--probe requires ffprobe with libopenmpt on PATH.")
         # Only the MOD payload is written, to a disposable local folder. ZIP paths
@@ -150,7 +150,7 @@ def analyze_source(source: Path, probe: bool = False) -> dict:
                     if member.file_size > MAX_FILE:
                         raise ValueError("A MOD archive member exceeds 4 MiB.")
                     try:
-                        payload = archive.read(member)
+                        payload = read_member(archive, member)
                     except (zipfile.BadZipFile, RuntimeError) as exc:
                         raise ValueError(f"Cannot read MOD archive member: {member.filename}") from exc
                     append(payload, member.filename)

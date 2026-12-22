@@ -1,4 +1,7 @@
 """The current composition workflow must use bank PCM without synthesizing it."""
+import atexit
+import os
+import shutil
 import json
 import math
 from pathlib import Path
@@ -11,6 +14,11 @@ from tracker4agents import mod, project
 from tracker4agents.model import Module, Pattern, Sample, playback_plan
 from tracker4agents.sample_library import SampleLibrary
 from tools.create_library_demo import PALETTE, STEM, compose
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 

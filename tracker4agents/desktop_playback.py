@@ -6,6 +6,11 @@ and the sink run in their own thread (`AudioCore`), commanded by queued signals,
 markers it wrote, so the position that is *heard* (frames written minus frames still queued in the sink)
 drives the pattern highlight, the seek slider and the clock through a thread-safe snapshot. Exports,
 sample previews and "Listen to proposal" keep using the rendered path.
+
+The same stream carries the notes played from the keyboard (`desktop_mixer.JamMixer`, `cmd_jam_*`), which open the sink
+by themselves when no song plays, and the levels the meter shows (`heard_levels`).
+
+Relies on: window.audible, window.document, window.listening_module, window.loop.
 """
 
 from __future__ import annotations
@@ -116,12 +121,21 @@ class AudioCore(QObject):
     def run(self, name: str, args: tuple):
         try:
             getattr(self, "cmd_" + name)(*args)
-        except (RealtimeError, ValueError) as exc:
+        except Exception as exc:  # noqa: BLE001 - whatever went wrong, the window must hear of it
             if name != "load":
-                self.cmd_stop()
+                self._abandon()
             self.failed.emit(str(exc), name == "load")
-        self.processed += 1
-        self._publish()
+        finally:
+            self.processed += 1            # always: the window waits for this count after a seek or a stop
+            self._publish()
+
+    def _abandon(self):
+        """Stop after a failed command; the stop itself may fail for the same reason."""
+        try:
+            self.cmd_stop()
+        except Exception:  # noqa: BLE001 - the first error is the one reported
+            self.playing = self.jamming = False
+            self.sink = self.device = None
 
     @Slot()
     def shutdown(self):
@@ -322,7 +336,7 @@ class AudioCore(QObject):
     def cmd_stop(self):
         if self.timer is not None:
             self.timer.stop()
-        self.playing = False
+        self.playing = self.jamming = False   # the sink is closed: a held key opens one of its own below
         self._close_sink()
         self._reset_stream()
         self.idle_ms = 0

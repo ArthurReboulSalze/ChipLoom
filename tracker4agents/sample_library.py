@@ -30,6 +30,7 @@ import struct
 import zipfile
 
 from . import formats, mod, project, sample_source, xm
+from .archives import read_member
 from .model import (NOTE_TO_PERIOD, PAL_CLOCK, Module, Sample, ValidationError,
                     ascii_field, require_int, validate, validate_sample)
 from .reference_layout import MAX_ARCHIVE, MAX_FILE, parse_layout
@@ -470,7 +471,7 @@ def _zip_members(original: bytes) -> list[tuple[str, bytes]]:
                 if not item.is_dir() and suffix in MODULE_SUFFIXES:
                     if item.file_size > _limit(suffix):
                         raise ValidationError(f"A {suffix} archive member exceeds {_limit(suffix) >> 20} MiB.")
-                    inputs.append((item.filename, archive.read(item)))
+                    inputs.append((item.filename, read_member(archive, item)))
     except (zipfile.BadZipFile, RuntimeError) as exc:
         raise ValidationError("Cannot read reference ZIP.") from exc
     return inputs

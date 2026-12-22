@@ -1,6 +1,8 @@
 """Songs made only with created samples: waves, recipe insertion, palette, sample_source, loudness."""
 from __future__ import annotations
 
+import atexit
+import shutil
 import contextlib
 import hashlib
 import io
@@ -20,6 +22,11 @@ from tracker4agents.model import SAMPLE_RATE, Module, Pattern, Sample, Validatio
 from tracker4agents.patch import apply_ops
 from tracker4agents.report import analyze
 from tracker4agents.sample_library import SampleLibrary
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 

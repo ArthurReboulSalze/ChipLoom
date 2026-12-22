@@ -3,6 +3,9 @@ convert with recipes kept, and the playback-plan warnings."""
 
 from __future__ import annotations
 
+import atexit
+import os
+import shutil
 import copy
 import io
 import json
@@ -17,6 +20,11 @@ from tracker4agents.model import Module, Pattern, Sample, ValidationError, cell,
 from tracker4agents.patch import apply_ops
 from tracker4agents.sample_library import SampleLibrary
 from tracker4agents.sample_source import enforce
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 
 def run_cli(*args):

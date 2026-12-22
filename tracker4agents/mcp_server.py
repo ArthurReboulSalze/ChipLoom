@@ -48,8 +48,8 @@ def _enum(*values: str) -> dict:
 
 
 ROLE = _enum("kick", "snare", "hat", "bass", "lead", "chord", "texture")
-LIBRARY = {"type": "string", "description": "Sample bank folder (default: the active bank chosen in the window or "
-                                            "with samples_bank, else exports/sample_library)."}
+LIBRARY = {"type": "string", "description": "Sample bank folder (default: the active bank, the one chosen in the "
+                                            "window or with samples_bank)."}
 
 
 def _tool(name, description, properties, required=(), argv=None, read_only=False):
@@ -118,7 +118,7 @@ TOOLS = [
           "nibbles, E9x/ECx/EDx past the row's ticks, portamento with no note, held 0xy arpeggios), with the reason.",
           {"source": S}, ["source"], lambda a: ["lint", a["source"]], True),
     _tool("report", "Measure a composition: density, ranges, gaps, repetition, held arpeggios, estimated key, unused samples, "
-          "sample sources and loudness against the reference levels (exports/sample_library when it exists, "
+          "sample sources and loudness against the reference levels (the active bank when it exists, "
           "unless library is given; else fixed levels). The key estimate leaves out percussion slots. "
           "Channels count from 0.",
           {"source": S, "library": LIBRARY}, ["source"],
@@ -423,11 +423,13 @@ def _check(arguments: object, schema: dict) -> dict:
     kinds = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
     for key, value in arguments.items():
         expected = schema["properties"][key]
-        kind = expected.get("type")
+        declared = expected.get("type")
+        accepted = declared if isinstance(declared, list) else [declared] if declared else []   # one type or several
         if "enum" in expected and value not in expected["enum"]:
             raise ValueError(f"{key}: one of {expected['enum']} expected.")
-        if kind and (not isinstance(value, kinds[kind]) or (kind in ("integer", "number") and isinstance(value, bool))):
-            raise ValueError(f"{key}: {kind} expected.")
+        if accepted and not any(isinstance(value, kinds[kind]) and not (kind in ("integer", "number") and isinstance(value, bool))
+                                for kind in accepted):
+            raise ValueError(f"{key}: {' or '.join(accepted)} expected.")
     return arguments
 
 
@@ -446,6 +448,8 @@ def run_command(argv: list[str], cwd: Path | None = None) -> tuple[bool, dict]:
                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
     except subprocess.TimeoutExpired:
         return False, {"ok": False, "code": "TIMEOUT", "message": f"Command exceeded {COMMAND_TIMEOUT} seconds."}
+    except OSError as exc:
+        return False, {"ok": False, "code": "CLI_ERROR", "message": f"The command could not be started: {exc}"}
     text = completed.stdout if completed.returncode == 0 else completed.stderr
     try:
         payload = json.loads(text)
@@ -534,6 +538,15 @@ class Server:
     def _error(identifier, code, message):
         return {"jsonrpc": "2.0", "id": identifier, "error": {"code": code, "message": message}}
 
+    def answer(self, message: object) -> dict | None:
+        """`handle`, with a last resort: a defect answers this one request instead of ending the server, which
+        would take every tool away from the client."""
+        try:
+            return self.handle(message)
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            identifier = message.get("id") if isinstance(message, dict) else None
+            return self._error(identifier, -32603, f"Internal error: {type(exc).__name__}: {exc}")
+
     def serve(self, stdin=None, stdout=None) -> int:
         stdin = stdin or sys.stdin
         stdout = stdout or sys.stdout
@@ -546,10 +559,10 @@ class Server:
                 response = self._error(None, -32700, "Parse error")
             else:
                 if isinstance(message, list):
-                    responses = [answer for item in message if (answer := self.handle(item)) is not None]
+                    responses = [answer for item in message if (answer := self.answer(item)) is not None]
                     response = responses or None
                 else:
-                    response = self.handle(message)
+                    response = self.answer(message)
             if response is not None:
                 stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
                 stdout.flush()

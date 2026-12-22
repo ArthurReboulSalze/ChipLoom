@@ -139,6 +139,14 @@ class FileActionsMixin:
             return
         current = self.document.path
         destination = current if current and current.suffix.lower() == ".json" and not save_as else self._save_path(".project.json", 'Save an editable project')
+        if destination and destination == current and self.sync.refused:
+            answer = QMessageBox.question(self, self.t("Overwrite the agent's version?"),
+                                          self.t("The agent saved a version of this file that could not be merged with your "
+                                                 "edits. Saving here replaces it; File > Save project as… keeps both."),
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                          QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         if destination:
             try:
                 self.document.save_project(destination)

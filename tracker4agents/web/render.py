@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import io
 import math
-import shutil
 import tempfile
 import wave
 from pathlib import Path
@@ -37,7 +36,7 @@ def engine_name() -> str | None:
     """"libxmp" (fast, any row), "ffmpeg" (from the start of an order) or None."""
     if realtime.find_library() is not None:
         return "libxmp"
-    if shutil.which("ffmpeg"):
+    if audio.find_tool("ffmpeg"):
         return "ffmpeg"
     return None
 

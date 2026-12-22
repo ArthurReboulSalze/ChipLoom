@@ -4,6 +4,9 @@ The browser studio (`tracker4agents/web`) lets a tablet or another browser liste
 as `human-web`. There is no code to type: this dialog shows where to point the browser (with Copy and Open),
 can open the studio to the private network (plain HTTP, hence the warning) and lists the browsers that joined.
 Nothing here holds a token: the live server does.
+
+Relies on: window._save_preferences, window.live, window.state and the text helpers (`_bind`, `_button`,
+`_label`, `message`, `t`).
 """
 
 from __future__ import annotations

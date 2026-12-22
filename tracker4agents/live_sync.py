@@ -314,8 +314,8 @@ def plan(target: Module, current: Module, label: str = "Sync", library: Path | N
         raise ValidationError(f"The project is a {target.channels}-channel {target.format.upper()} and the session a "
                               f"{current.channels}-channel {current.format.upper()}; patches cannot change the format "
                               "or the channel count. Open the project in the window instead.", "LIVE_SYNC_FORMAT")
-    from .sample_library import DEFAULT_LIBRARY
-    library = Path(library or DEFAULT_LIBRARY).resolve()  # the session may run in another directory
+    from .sample_intake import active_library
+    library = Path(library or active_library()).resolve()  # the session may run in another directory
     not_synced: list[dict] = []
 
     def patch(part: str, pattern: int | None, ops: list[dict]) -> list[dict]:

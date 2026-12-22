@@ -1,6 +1,9 @@
 """Order-list editor: insert, create, duplicate, remove, reorder and rename patterns.
 
 Every action is one `Document.patch` transaction through `TrackerWindow.apply_patch`.
+
+Relies on: window.apply_patch, window.current_order, window.document and the text helpers (`_bind`, `_button`,
+`message`, `t`).
 """
 
 from __future__ import annotations

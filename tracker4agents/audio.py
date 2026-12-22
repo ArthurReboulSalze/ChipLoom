@@ -27,6 +27,20 @@ MAX_PREROLL_SECONDS = 600
 SUBPROCESS_OPTIONS = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
+def find_tool(name: str) -> str | None:
+    """The full path of an external program on PATH, never one of the current folder.
+
+    On Windows `shutil.which` looks in the current directory first: an `ffmpeg.bat` unpacked with a folder of modules
+    would run instead of the installed FFmpeg. Only a hit in an absolute PATH entry is accepted."""
+    found = shutil.which(name)
+    if found is None or os.path.isabs(found):
+        return found
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if os.path.isabs(folder) and (found := shutil.which(os.path.join(folder, name))):
+            return found
+    return None
+
+
 def duration_warnings(seconds: float) -> list[str]:
     return ([f"Duration {seconds:.2f} s exceeds the {MAX_RENDER_SECONDS} s render limit. "
              "Render a section with --seconds (and optionally --from-order), or shorten the arrangement."]
@@ -148,7 +162,7 @@ def _render_module(module, source: Path, output: Path, engine: str, seconds: flo
     descriptor, temporary_name = tempfile.mkstemp(prefix=f".{output.stem}.", suffix=".wav", dir=output.parent)
     os.close(descriptor)
     temporary = Path(temporary_name)
-    executable = ffmpeg or shutil.which("ffmpeg")
+    executable = ffmpeg or find_tool("ffmpeg")
     try:
         if engine == "openmpt":
             if not executable:
@@ -235,7 +249,7 @@ def measure_loudness(wav: Path, ffmpeg: str | None = None) -> dict:
     Without FFmpeg (the libxmp engine renders without it) nothing is measured and `reason`
     says why. Values FFmpeg reports as -inf (silence) are null."""
     empty = {"integrated_lufs": None, "true_peak_dbtp": None, "lra_lu": None, "method": None}
-    executable = ffmpeg or shutil.which("ffmpeg")
+    executable = ffmpeg or find_tool("ffmpeg")
     if not executable:
         return {**empty, "reason": "FFmpeg was not found, so loudness was not measured."}
     try:
@@ -286,7 +300,7 @@ MP3_PEAK_TARGET_DBFS = -1.0
 
 def apply_gain(wav: Path, gain_db: float, ffmpeg: str | None = None) -> dict:
     """Scale a rendered 16-bit WAV in place by `gain_db` (FFmpeg `volume`), and return its new measurements."""
-    executable = ffmpeg or shutil.which("ffmpeg")
+    executable = ffmpeg or find_tool("ffmpeg")
     if not executable:
         raise RenderError("FFmpeg is required to change the level of a render.", "FFMPEG_MISSING")
     wav = Path(wav)
@@ -315,7 +329,7 @@ def export_mp3(source_wav: Path, output: Path, ffmpeg: str | None = None, normal
     metrics = analyze_wav(source_wav)
     if metrics["duration_seconds"] > 120:
         raise ValidationError("La copie MP3 est limitée à 120 secondes dans le prototype.", "RENDER_LIMIT")
-    executable = ffmpeg or shutil.which("ffmpeg")
+    executable = ffmpeg or find_tool("ffmpeg")
     if not executable:
         raise RenderError("FFmpeg est requis pour la copie MP3 optionnelle.", "FFMPEG_MISSING")
     output.parent.mkdir(parents=True, exist_ok=True)

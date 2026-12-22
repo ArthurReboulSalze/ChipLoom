@@ -4,6 +4,9 @@ An instrument is a sample, its default volume and fine tune and a short effect p
 an instrument folder (`tracker4agents.instruments`). Here the owner saves the selected song sample plus a
 phrase as an instrument, and applies one at the pattern cursor with the `apply_instrument` patch operation:
 a note, the sample number and the phrase effects on the rows that follow, as one undoable change.
+
+Relies on: window.document, window.module_format, window.pattern_model, window.run_patch, window.sample_browser,
+window.samples, window.state, window.table and the text helpers (`_bind`, `_button`, `_label`, `message`, `t`).
 """
 
 from __future__ import annotations

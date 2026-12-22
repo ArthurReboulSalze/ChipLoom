@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import ast
+import re
+import atexit
+import os
+import shutil
 import copy
 import json
 from pathlib import Path
@@ -12,6 +17,11 @@ from unittest.mock import patch
 from tracker4agents import demo, mod, project
 from tracker4agents.errors import diagnostic_payload, english_message, error_code, error_payload
 from tracker4agents.model import Cell, Module, Pattern, Sample, ValidationError, cell, validate
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 FRENCH_MARKERS = ("é", "è", "à", "ê", "ç", " le ", " la ", " des ", "attendu", "voie")
@@ -296,6 +306,50 @@ class CliErrorTests(unittest.TestCase):
     def test_diagnostic_payload_keeps_english_only_entries_without_french_copy(self):
         entry = diagnostic_payload({"path": "schema", "code": "SCHEMA", "message": "Expected schema x."})
         self.assertEqual(entry, {"path": "schema", "code": "SCHEMA", "message": "Expected schema x."})
+
+
+class LanguageBoundaryTests(unittest.TestCase):
+    """The core still writes part of its messages in French: agents and the English window must never see them."""
+
+    FRENCH = re.compile(r"[éèêàùçôîû]|\b(attendu|attendus|ligne|voie|doit|hors|inconnu|inconnue|trop|pas|une|des|est|sont|"
+                        r"avec|dans|pour|le|la|les|du|un|ou|sur|par)\b", re.I)
+
+    @staticmethod
+    def text_of(node) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            return "".join(part.value if isinstance(part, ast.Constant) else "7" for part in node.values) \
+                .replace("extension 7.", "extension .mod.")
+        return None
+
+    def test_every_french_message_has_an_english_version(self):
+        from tracker4agents import errors, i18n
+        checked = 0
+        for path in sorted((ROOT / "tracker4agents").glob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not isinstance(node, ast.Call) or not node.args or \
+                        getattr(node.func, "id", "") not in ("ValidationError", "RuntimeError", "ValueError", "RenderError"):
+                    continue
+                text = self.text_of(node.args[0])
+                if not text or len(self.FRENCH.findall(text)) < 2:
+                    continue
+                checked += 1
+                for english in (errors.english_text(text), i18n.error_text("en", text)):
+                    self.assertLess(len(self.FRENCH.findall(english)), 2, f"{path.name}:{node.lineno}: {english}")
+        self.assertGreater(checked, 40)
+
+    def test_messages_with_values_keep_them(self):
+        from tracker4agents.errors import english_text
+        for french, english in (
+                ("L'export du module doit avoir une extension .xm.", "The module export must use the .xm extension."),
+                ("6 états de voie sont attendus.", "6 channel states are expected."),
+                ("La transposition sortirait des notes C-0 à B-7 ; aucune note n'a été modifiée.",
+                 "The transposition would leave the notes C-0 to B-7; no note was changed."),
+                ("Pattern 2: liste d'événements invalide (512 maximum).", "Pattern 2: invalid event list (512 maximum)."),
+                ("Pattern 2: cellule (4, 1) définie deux fois — events[3] existant: C-2 01 / events[7] nouveau: E-2 01.",
+                 "Pattern 2: cell (4, 1) defined twice — events[3] existing: C-2 01 / events[7] new: E-2 01.")):
+            self.assertEqual(english_text(french), english)
 
 
 if __name__ == "__main__":

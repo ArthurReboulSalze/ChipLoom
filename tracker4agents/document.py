@@ -197,8 +197,7 @@ class Document:
 
 def listening_copy(module: Module, audible_channels: tuple[bool, ...]) -> Module:
     if len(audible_channels) != module.channels:
-        words = "Quatre états" if module.channels == 4 else f"{module.channels} états"
-        raise ValidationError(f"{words} de voie sont attendus.")
+        raise ValidationError(f"{module.channels} états de voie sont attendus.")
     result = copy.deepcopy(module)
     for pattern in result.patterns:
         for (row, channel), value in list(pattern.cells.items()):

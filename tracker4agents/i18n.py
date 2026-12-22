@@ -423,7 +423,16 @@ FR = {
     "New console bank…": "Nouvelle banque console…", "New free bank…": "Nouvelle banque libre…",
     "Choose a new or empty folder for the free bank": "Choisir un dossier nouveau ou vide pour la banque libre",
     "Free bank": "Banque libre", "Download and build": "Télécharger et construire",
-    "Building the free bank…": "Construction de la banque libre…",
+    "Building the bank…": "Construction de la banque…", "Reading {name}…": "Lecture de {name}…",
+    "Cannot build the bank here: choose a new or empty folder.":
+        "Impossible de créer la banque ici : choisis un dossier nouveau ou vide.",
+    "The agent saved a version that does not fit your edits: {detail}":
+        "L'agent a enregistré une version incompatible avec tes modifications : {detail}",
+    "Overwrite the agent's version?": "Remplacer la version de l'agent ?",
+    "The agent saved a version of this file that could not be merged with your edits. Saving here replaces it; "
+    "File > Save project as… keeps both.":
+        "L'agent a enregistré une version de ce fichier qui n'a pas pu être fusionnée avec tes modifications. "
+        "Enregistrer ici la remplace ; Fichier > Enregistrer le projet sous… garde les deux.",
     "ChipLoom needs these free sample packs. Download them now?":
         "ChipLoom a besoin de ces banques de samples libres. Les télécharger maintenant ?",
     "Choose a new or empty folder for the console bank": "Choisir un dossier nouveau ou vide pour la banque console",
@@ -603,7 +612,6 @@ ERRORS_EN = {
     "Il faut deux colonnes d'effet libres ou Fxx sur la première ligne pour fixer tempo et vitesse sans effacer d'autres effets.":
         "Two empty or Fxx effect columns are needed on the first row to set tempo and speed without removing other effects.",
     "Un projet éditable doit avoir une extension .json.": "An editable project must use the .json extension.",
-    "L'export du module doit avoir une extension .mod.": "A module export must use the .mod extension.",
     "Cet emplacement de sample est vide.": "This sample slot is empty.",
     "FFmpeg avec libopenmpt est requis pour ce moteur de rendu.": "FFmpeg with libopenmpt is required for audio rendering.",
     "FFmpeg est requis pour la copie MP3 optionnelle.": "FFmpeg is required for the optional MP3 copy.",
@@ -659,6 +667,13 @@ ERROR_PATTERNS_EN = (
                 r"notation ProTracker\)\."),
      r"Unknown note \1; use C-1 to B-3, sharps without a dash (examples: C-3, G#3, A#2; ProTracker notation)."),
     (re.compile(r"Note inconnue (\S+)"), r"Unknown note \1"),
+    (re.compile(r"L'export du module doit avoir une extension (\.\w+)\."), r"The module export must use the \1 extension."),
+    (re.compile(r"(\d+) états de voie sont attendus\."), r"\1 channel states are expected."),
+    (re.compile(r"La transposition sortirait des notes (\S+) à (\S+) ; aucune note n'a été modifiée\."),
+     r"The transposition would leave the notes \1 to \2; no note was changed."),
+    (re.compile(r"liste d'événements invalide \((\d+) maximum\)\.", re.I), r"invalid event list (\1 maximum)."),
+    (re.compile(r"cellule (\(\d+, \d+\)) définie deux fois — "), r"cell \1 defined twice — "),
+    (re.compile(r"(events\[\d+\]) existant:"), r"\1 existing:"), (re.compile(r"(events\[\d+\]) nouveau:"), r"\1 new:"),
     (re.compile(r"Le début de l'extrait dépasse la limite de prélecture de (\d+) secondes\."),
      r"The excerpt starts after the \1-second preroll limit; choose an earlier --from-order."),
     (re.compile(r"Moteur audio inconnu : (.+?)\.$"), r"Unknown audio engine: \1."),
@@ -693,7 +708,6 @@ ERROR_FRAGMENTS_EN = {
     " tableau de 1 à 31 emplacements attendu.": " expected an array of 1 to 31 slots.",
     " tableau de 1 à 64 patterns attendu.": " expected an array of 1 to 64 patterns.",
     " tableau attendu.": " expected an array.", " liste PCM manquante ou trop longue.": " missing or oversized PCM list.",
-    " liste d'événements invalide (256 maximum).": " invalid event list (256 maximum).",
     " nom textuel attendu.": " expected a text name.", " cellule ": " cell ", " définie deux fois.": " defined twice.",
     ", ligne ": ", row ", ", voie ": ", channel ", ": période ": ": period ", ": effet ": ": effect ",
     " période:": " period:", " paramètre:": " parameter:",

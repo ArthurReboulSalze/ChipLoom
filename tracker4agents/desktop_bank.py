@@ -5,7 +5,7 @@ adding a song sample to the bank, and drag and drop between the bank and the son
 - `_build_bank_menu(menu)`: Bank → Open bank…, New bank…, New starter bank…, New console bank…, New free bank…
   (`desktop_free_bank`), Recent banks, Open bank folder.
 - `open_bank(path)`, `choose_bank()`, `new_bank()`, `new_starter_bank()`, `new_console_bank()`,
-  `create_generated_bank(kind, path)`, `open_bank_folder()`: the active bank is
+  `create_generated_bank(kind, path, download)` (built in the task pool), `open_bank_folder()`: the active bank is
   shared with the agent through `sample_intake.set_active_library`; `bank_changed()` refreshes what shows it.
   `initial_library(window)` picks the bank opened at start and `ensure_bank(path)` builds the starter bank
   (`starter_bank.build`) when it is the active one and missing.
@@ -19,7 +19,7 @@ adding a song sample to the bank, and drag and drop between the bank and the son
 `BankList` is the library tab's result list (a drag source carrying the entry ID as `BANK_MIME`); `SongSampleList`
 the song sample list (drop target for entries and modules, right-click menu with Play and Add to bank…).
 Relies on: window.sample_browser (library_path, bank, set_library, insert_entry, select_entry, reload),
-window.samples, window.document, window.state, window.module_format, `play_sample`, `drag_hint`, `drag_hint_done`,
+window.samples, window.document, window.state, window.module_format, window.submit, `play_sample`, `drag_hint`, `drag_hint_done`,
 `message`, `_save_preferences` and the text-binding helpers (`_bind`, `_menu_action`, `t`).
 """
 
@@ -172,6 +172,8 @@ class SongSampleList(QListWidget):
 
 
 class BankMixin:
+    _recording_drop = 0          # counts dropped recordings: only the last one opens its sheet
+    recording_dialog = None
     """The Bank menu, the active bank, auto-play, add to bank and drops (see the module docstring)."""
 
     # --- the Bank menu and the active bank ------------------------------------------------------------
@@ -212,7 +214,7 @@ class BankMixin:
         """Make `path` the active bank and show it in the library tab."""
         try:
             self.sample_browser.set_library(Path(path))
-        except ValidationError as exc:
+        except (ValidationError, OSError) as exc:
             self.message("Cannot open this bank: {detail}", True, detail=exc)
             return False
         self.message("Bank: {name}", name=str(self.bank_path()))
@@ -265,18 +267,32 @@ class BankMixin:
     def create_starter_bank(self, path: Path) -> bool:
         return self.create_generated_bank("starter", path)
 
-    def create_generated_bank(self, kind: str, path: Path) -> bool:
-        from . import console_bank, starter_bank
-        path = Path(path)
+    def bank_folder_free(self, path: Path) -> bool:
+        """Whether a bank can be built in `path` (a new or empty folder); says so when it cannot."""
         try:
-            result = {"starter": starter_bank, "console": console_bank}[kind].build(path)
-        except (ValidationError, OSError) as exc:
+            free = not path.exists() or (path.is_dir() and not any(path.iterdir()))
+        except OSError as exc:
             self.message("Cannot build the bank here: {detail}", True, detail=exc)
             return False
-        if not self.open_bank(path):
+        if not free:
+            self.message("Cannot build the bank here: choose a new or empty folder.", True)
+        return free
+
+    def create_generated_bank(self, kind: str, path: Path, download: bool = False) -> bool:
+        """Build the `starter`, `console` or `free` bank off the interface thread, then open it. False when the
+        folder cannot be used; `download` is the owner's yes for the packs of the free bank."""
+        path = Path(path)
+        if not self.bank_folder_free(path):
             return False
-        self.message("Bank built: {count} sounds and {palettes} palettes in {path}", count=result["entries"],
-                     palettes=result["palettes"], path=str(path))
+        self.message("Building the bank…")
+
+        def done(result: dict) -> None:
+            if self.open_bank(path):
+                self.message("Bank built: {count} sounds and {palettes} palettes in {path}", count=result["entries"],
+                             palettes=result["palettes"], path=str(path))
+
+        self.submit(lambda: sample_intake.build_bank(kind, path, None, download), done,
+                    lambda text: self.message("Cannot build the bank here: {detail}", True, detail=text))
         return True
 
     def open_bank_folder(self):
@@ -339,20 +355,33 @@ class BankMixin:
     def bank_drop(self, path: Path, run: bool = True, target: str = "bank"):
         """A file dropped on the Sample library tab (`target` "bank") or the song sample list ("song"): a module
         lists its slots to add to the bank (and, from the song list, to insert into the song), a WAV or a FLAC
-        opens the add sheet."""
+        opens the add sheet once it is decoded, off the interface thread (`recording_dialog`)."""
         from .desktop_bank_dialogs import AddToBankDialog, ModuleSlotsDialog
         path = Path(path)
         suffix = path.suffix.lower()
         bank = self.sample_browser.bank or SampleLibrary(self.bank_path())
         if suffix in AUDIO_SUFFIXES:
-            try:
+            self._recording_drop += 1
+            token = self._recording_drop
+
+            def read():
                 sample = sample_intake.read_wav(path)
-            except (ValidationError, OSError) as exc:
-                self.message("Cannot read this audio file: {detail}", True, detail=exc)
-                return None
-            info = {"slot": None, "name": sample.name, "frames": len(sample.pcm), "bits": sample.bits,
-                    "looped": False, "role": None, "tuning": sample_intake.tuning(sample, "xm"), "in_bank": None}
-            dialog = AddToBankDialog(self, bank, info, source={"wav": path, "filename": path.name})
+                return sample, sample_intake.tuning(sample, "xm")
+
+            def opened(result):
+                if token != self._recording_drop:
+                    return                 # another recording was dropped meanwhile
+                sample, tuning = result
+                info = {"slot": None, "name": sample.name, "frames": len(sample.pcm), "bits": sample.bits,
+                        "looped": False, "role": None, "tuning": tuning, "in_bank": None}
+                self.recording_dialog = AddToBankDialog(self, bank, info, source={"recording": sample,
+                                                                                  "filename": path.name})
+                if run:
+                    self.recording_dialog.exec()
+
+            self.message("Reading {name}…", name=path.name)
+            self.submit(read, opened, lambda text: self.message("Cannot read this audio file: {detail}", True, detail=text))
+            return None
         elif suffix in MODULE_SUFFIXES:
             try:
                 module = sample_intake.load_song(path)

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import sys
 
-from . import __version__, audio, convert, demo, formats, mod, pixel_rush, project, sample_source
+from . import __version__, audio, cli_help, convert, demo, formats, mod, pixel_rush, project, sample_source
 from .document import Document
 from .errors import diagnostic_payload, error_payload
 from .patch import pattern_grid, summarize
@@ -325,7 +325,7 @@ def create_demo(args: argparse.Namespace) -> dict:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="chiploom", description="ChipLoom: an agent-driven tracker toolkit (MOD with 4 or more channels, XM).")
+    parser = argparse.ArgumentParser(prog="chiploom", description="ChipLoom: an agent-driven tracker toolkit (MOD with 2 to 32 channels, XM).")
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
     estimate = commands.add_parser("estimate", help="Estimate duration before writing a score (constant timing).")
@@ -334,17 +334,17 @@ def build_parser() -> argparse.ArgumentParser:
                                                                "is 64 rows; an XM pattern up to 256).")
     estimate.add_argument("--speed", type=int, default=6)
     estimate.add_argument("--bpm", type=int, default=125)
-    desktop = commands.add_parser("gui", help="Ouvrir la fenêtre de tracker (option desktop requise).")
-    desktop.add_argument("source", type=Path, nargs="?", help="MOD ou projet JSON à ouvrir.")
-    desktop.add_argument("--state-dir", type=Path, help="Dossier local de session et de cache audio.")
-    desktop.add_argument("--no-restore", action="store_true", help="Ne pas rouvrir le dernier fichier.")
-    generate = commands.add_parser("demo", help="Créer une des compositions originales et ses samples.")
+    desktop = commands.add_parser("gui", help="Open the tracker window (needs the desktop option).")
+    desktop.add_argument("source", type=Path, nargs="?", help="MOD, XM or project JSON to open.")
+    desktop.add_argument("--state-dir", type=Path, help="Local folder for the session and the audio cache.")
+    desktop.add_argument("--no-restore", action="store_true", help="Do not reopen the last file.")
+    generate = commands.add_parser("demo", help="Build one of the original compositions and its samples.")
     generate.add_argument("--song", choices=("first-light", "pixel-rush"), default="first-light")
-    generate.add_argument("--output", type=Path, help="Dossier de sortie (exports/nom_du_morceau par défaut).")
+    generate.add_argument("--output", type=Path, help="Output folder (default: exports/ and the name of the song).")
     generate.add_argument("--seed", type=int, default=104729)
-    generate.add_argument("--no-audio", action="store_true", help="Créer le MOD et les samples sans moteur audio externe.")
-    generate.add_argument("--with-xmp", action="store_true", help="Vérifier aussi la lecture dans libxmp.")
-    generate.add_argument("--mp3", action="store_true", help="Ajouter une copie d'écoute MP3 au MOD.")
+    generate.add_argument("--no-audio", action="store_true", help="Build the MOD and the samples without an external audio engine.")
+    generate.add_argument("--with-xmp", action="store_true", help="Also check playback in libxmp.")
+    generate.add_argument("--mp3", action="store_true", help="Also write an MP3 listening copy.")
     generate.add_argument("--ffmpeg")
     generate.add_argument("--xmp-library", type=Path)
     preview = commands.add_parser("preview", help="Build a portable HTML listening bundle from a project or MOD.")
@@ -364,7 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
     sample_commands = samples.add_subparsers(dest="sample_command", required=True)
     for name in ("extract", "list", "inspect", "preview", "add", "edit", "audit", "palettes", "palette", "use-palette",
                  "bank", "slots", "import-slot", "import-wav", "relabel"):
-        command = sample_commands.add_parser(name)
+        command = sample_commands.add_parser(name, help=cli_help.COMMANDS[f"samples {name}"])
         command.add_argument("--library", type=Path, default=None,
                              help=f"Sample bank folder (default: the active bank, else {DEFAULT_LIBRARY}).")
         if name == "bank":
@@ -547,7 +547,7 @@ def build_parser() -> argparse.ArgumentParser:
     from .live_cli import add_parser as add_live_parser
     add_live_parser(commands)
     for name in ("inspect", "validate", "export", "import", "render"):
-        command = commands.add_parser(name)
+        command = commands.add_parser(name, help=cli_help.COMMANDS[name])
         command.add_argument("source", type=Path)
         if name == "inspect":
             command.add_argument("--pattern", type=int)
@@ -575,6 +575,7 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--mp3-output", type=Path, help="Also write an MP3 listening copy of the rendered WAV.")
             command.add_argument("--mp3-normalize", action="store_true",
                                  help="Scale the MP3 copy so its peak sits at -1 dBFS (the WAV is untouched).")
+    cli_help.fill(parser)
     return parser
 
 

@@ -311,6 +311,26 @@ class DesktopLiveTests(unittest.TestCase):
         self.assertIsNone(self.model.overlay)
         self.assertEqual(panel.proposal_list.currentRow(), -1)
 
+    def test_a_proposal_rendered_too_late_is_not_played(self):
+        window, panel = self.window, self.window.agent_panel
+        self.wait_until(lambda: window._audio_ready and not window._loading_audio)
+        self.propose(set_op(0, 0, "C-2 01 ..."), label="Hear me")
+        self.wait_until(lambda: panel.proposal_list.count() == 1)
+        panel.proposal_list.setCurrentRow(0)
+        jobs = []
+        with patch.object(window, "submit", lambda operation, success, failure=None: jobs.append(success)), \
+                patch.object(window.sample_player, "play") as play:
+            panel.listen()
+            window.stop()                                   # the owner moved on while it was rendered
+            jobs[0](self.directory / "late.wav")
+            play.assert_not_called()
+            panel.listen()
+            panel.listen()                                  # a second click replaces the first
+            jobs[1](self.directory / "first.wav")
+            play.assert_not_called()
+            jobs[2](self.directory / "second.wav")
+            play.assert_called_once()
+
     # --- requests --------------------------------------------------------------------
     def test_select_play_seek_and_stop_requests_are_handled_by_the_window(self):
         window = self.window

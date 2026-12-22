@@ -1,10 +1,10 @@
 """The sheets that put samples into the bank, opened by `desktop_bank`.
 
-- `AddToBankDialog`: one sample (a slot of the open song, or a dropped WAV) with the owner's name, role, category
+- `AddToBankDialog`: one sample (a slot of the open song, or a dropped WAV or FLAC) with the owner's name, role, category
   and tags, the measured tuning, where it comes from, and a notice when the bank already holds it. OK calls
-  `sample_intake.add_from_song` or `add_from_wav` and tells the window (`bank_entry_added`).
+  `sample_intake.add_from_song` or `add_recording` and tells the window (`bank_entry_added`).
 - `ModuleSlotsDialog`: the slots of a dropped MOD, XM or project, one row each with a checkbox, an editable name
-  and a role; a click on a row auditions it; "Add to bank" calls `sample_intake.add_from_module` per row. Dropped
+  and a role; a click on a row auditions it; "Add to bank" calls `sample_intake.add_from_song` per row. Dropped
   on the song sample list, it also offers "Insert into song" (through the bank, so the song's sample mode applies).
 
 Relies on: window.t, window.message, window.audition_wav, window.bank_entry_added, window.sample_browser
@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 from . import sample_intake, sample_tools
 from .desktop_mixer import render_wav
 from .desktop_samples import CATEGORY_LABELS
-from .model import ValidationError
+from .model import ValidationError, validate_sample
 from .sample_library import CATEGORIES
 from .usage import ROLE_ORDER
 
@@ -70,8 +70,8 @@ def audition_sample(window, sample, fmt: str):
 
 
 class AddToBankDialog(QDialog):
-    """See the module docstring. `info` is a `song_slots` row (or the WAV equivalent); `source` says where the
-    sample comes from: {"module", "slot", "filename"} or {"wav": path, "filename"}."""
+    """See the module docstring. `info` is a `song_slots` row (or the equivalent for a recording); `source`
+    says where the sample comes from: {"module", "slot", "filename"} or {"recording": Sample, "filename"}."""
 
     def __init__(self, window, bank, info: dict, source: dict):
         super().__init__(window)
@@ -103,7 +103,7 @@ class AddToBankDialog(QDialog):
         self.tags.setPlaceholderText(t("tags, separated by commas"))
         form.addRow(t("Tags"), self.tags)
         self.loop_start = self.loop_length = None
-        if "wav" in source:
+        if "recording" in source:
             frames = info.get("frames", 0)
             self.loop_start, self.loop_length = QSpinBox(), QSpinBox()
             for box, name in ((self.loop_start, "wavLoopStart"), (self.loop_length, "wavLoopLength")):
@@ -154,7 +154,7 @@ class AddToBankDialog(QDialog):
         layout.addWidget(self.buttons)
 
     def labels(self) -> dict:
-        """What the owner chose, as `add_from_song` / `add_from_wav` keywords."""
+        """What the owner chose, as `add_from_song` / `add_recording` keywords."""
         tags = [item.strip() for item in self.tags.text().split(",") if item.strip()]
         return {"name": self.name.text().strip() or None, "role": self.role.currentData(),
                 "category": self.category.currentData(), "tags": tags or None}
@@ -166,14 +166,15 @@ class AddToBankDialog(QDialog):
     def accept(self):
         labels = self.labels()
         try:
-            if "wav" in self.source:
-                result = sample_intake.add_from_wav(self.bank, self.source["wav"], loop_start=self.loop_start.value(),
-                                                    loop_length=self.loop_length.value(), **labels)
+            if "recording" in self.source:
+                result = sample_intake.add_recording(self.bank, self.source["recording"], self.source["filename"],
+                                                     loop_start=self.loop_start.value(),
+                                                     loop_length=self.loop_length.value(), **labels)
             else:
                 result = sample_intake.add_from_song(self.bank, self.source["module"], self.source["slot"],
                                                      self.source["filename"], **labels)
         except (ValidationError, OSError, ValueError) as exc:
-            self.error.setText(str(exc))
+            self.error.setText(self.window.error_detail(exc))
             self.error.show()
             return
         self.result_info = result
@@ -290,8 +291,8 @@ class ModuleSlotsDialog(QDialog):
         for row in rows:
             name = self.table.item(row, 2).text().strip() or None
             try:
-                result = sample_intake.add_from_module(self.bank, self.path, self.rows[row]["slot"], name=name,
-                                                       role=self.roles[row].currentData())
+                result = sample_intake.add_from_song(self.bank, self.module, self.rows[row]["slot"], self.path.name,
+                                                     name=name, role=self.roles[row].currentData())
             except (ValidationError, OSError, ValueError) as exc:
                 self.status.setText(self.window.t("Slot {slot}: {detail}", slot=f"{self.rows[row]['slot']:02X}",
                                                   detail=exc))
@@ -314,8 +315,16 @@ class ModuleSlotsDialog(QDialog):
         self.window.sample_browser.select_entry(added[-1]["id"])
         self.accept()
 
-    def insert_selected(self, adapt: bool = False):
-        """The checked rows into the open song, from the bank, as one undoable edit."""
+    def _fits_mod(self, row: int) -> bool:
+        try:
+            validate_sample(self.module.samples[self.rows[row]["slot"] - 1])
+        except ValueError:
+            return False
+        return True
+
+    def insert_selected(self, *_):
+        """The checked rows into the open song, from the bank, as one undoable edit. Every question comes first, so
+        a No leaves the bank as it was."""
         window = self.window
         rows = self.selected_rows()
         if not rows:
@@ -327,13 +336,10 @@ class ModuleSlotsDialog(QDialog):
         if not window.sample_mode.allows("library"):
             self.status.setText(window.sample_mode.hint("library"))
             return None
-        added = self._add(rows)
-        if added is None:
-            return None
         start = self.slot_combo.currentData()
         candidate = window.document.module
         targets = []
-        for index in range(len(added)):
+        for index in range(len(rows)):
             target = start + index if start is not None else None
             targets.append(target if target is None or target <= len(candidate.samples) + 1 else None)
         occupied = [target for target in targets
@@ -346,19 +352,26 @@ class ModuleSlotsDialog(QDialog):
                                           yes | no, no)
             if answer != yes:
                 return None
+        adapt = window.module_format != "xm" and not all(self._fits_mod(row) for row in rows)
+        if adapt:
+            yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+            answer = QMessageBox.question(window, window.t("Adapt these samples?"),
+                                          window.t("Some samples are outside the MOD profile. Prepare compatible "
+                                                   "copies for this song? The bank originals are kept."), yes | no, no)
+            if answer != yes:
+                return None
+        added = self._add(rows)
+        if added is None:
+            return None
+        if any(item.get("created") for item in added):
+            window.sample_browser.reload()
         inserted = []
         try:
             for result, target in zip(added, targets):
                 candidate, info = self.bank.insert(candidate, result["id"], target, target in occupied, adapt)
                 inserted.append(info)
         except ValidationError as exc:
-            if exc.code == "SAMPLE_INCOMPATIBLE" and not adapt:
-                yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
-                answer = QMessageBox.question(window, window.t("Adapt these samples?"),
-                                              window.t("Some samples are outside the MOD profile. Prepare compatible "
-                                                       "copies for this song? The bank originals are kept."), yes | no, no)
-                return self.insert_selected(True) if answer == yes else None
-            self.status.setText(str(exc))
+            self.status.setText(window.error_detail(exc))
             window.message("Cannot insert into the song: {detail}", True, detail=exc)
             return None
         if window.document.apply("Insert dropped samples", lambda target: target.__dict__.update(candidate.__dict__)):

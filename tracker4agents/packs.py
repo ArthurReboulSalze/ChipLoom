@@ -10,6 +10,7 @@ home (`packs/`), so a bank can be built again without the network. Nothing else 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 from pathlib import Path
 import urllib.error
@@ -17,6 +18,7 @@ import urllib.request
 import zipfile
 
 from . import project
+from .archives import read_member
 from .model import ValidationError
 
 PACKS = [
@@ -76,7 +78,7 @@ def fetch(pack: dict, folder: Path | None = None, timeout: float = 60) -> Path:
             if not response.geturl().startswith("https://"):
                 raise ValidationError(f"{pack['url']} leads to an address without HTTPS.", "PACK_DOWNLOAD")
             data = response.read(pack["bytes"] + 1)
-    except (urllib.error.URLError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         raise ValidationError(f"Cannot download {pack['file']} from {pack['url']}: {exc}", "PACK_DOWNLOAD") from exc
     if not _matches(pack, data):
         raise ValidationError(f"{pack['url']} no longer gives the archive ChipLoom knows (size or SHA-256 differs); "
@@ -105,9 +107,10 @@ def members(path: Path, names: list[str]) -> dict[str, bytes]:
     try:
         with zipfile.ZipFile(path) as archive:
             for name in names:
-                if archive.getinfo(name).file_size > MAX_MEMBER:
+                member = archive.getinfo(name)
+                if member.file_size > MAX_MEMBER:
                     raise ValidationError(f"{name} is too large in {os.path.basename(path)}.", "PACK_CONTENT")
-                result[name] = archive.read(name)
+                result[name] = read_member(archive, member)
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         raise ValidationError(f"Cannot read {os.path.basename(path)}: {exc}", "PACK_CONTENT") from exc
     return result

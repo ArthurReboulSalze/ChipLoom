@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import atexit
+import os
 import json
 from pathlib import Path
 import shutil
@@ -7,9 +9,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tracker4agents import audio, demo, mod, project
 from tracker4agents.model import Module, Pattern, ValidationError, cell, playback_plan
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -238,6 +246,28 @@ class EngineLevelTests(unittest.TestCase):
                                                xmp_library=library)["audio"]["rms_dbfs"]
                           for engine in ("openmpt", "xmp")}
                 self.assertAlmostEqual(levels["xmp"], levels["openmpt"], delta=0.5)
+
+
+class ToolLookupTests(unittest.TestCase):
+    def test_a_program_of_the_current_folder_is_never_run(self):
+        suffix = ".bat" if os.name == "nt" else ""
+        with tempfile.TemporaryDirectory() as folder:
+            here, installed = Path(folder) / "modules", Path(folder) / "bin"
+            for place in (here, installed):
+                place.mkdir()
+                program = place / f"ffmpeg{suffix}"
+                program.write_text("", encoding="utf-8")
+                program.chmod(0o755)
+            previous = os.getcwd()
+            os.chdir(here)
+            try:
+                with patch.dict(os.environ, {"PATH": os.pathsep.join((".", str(installed)))}):
+                    os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+                    self.assertEqual(Path(audio.find_tool("ffmpeg")).parent, installed)
+                    os.environ["PATH"] = "."
+                    self.assertIsNone(audio.find_tool("ffmpeg"))
+            finally:
+                os.chdir(previous)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import atexit
+import shutil
 import dataclasses
 from datetime import datetime, timezone
 import json
@@ -16,6 +18,11 @@ from tracker4agents.report import (
     KK_MAJOR, KK_MINOR, PITCH_CLASS_NAMES, add_feedback, analyze, estimate_key, loudness_reference,
 )
 from tracker4agents.sample_library import SampleLibrary
+
+# The bank chosen on this machine must not leak into the tests: an empty ChipLoom home of their own.
+_HOME = tempfile.mkdtemp(prefix="chiploom-home-")
+os.environ.setdefault("CHIPLOOM_HOME", _HOME)
+atexit.register(shutil.rmtree, _HOME, True)
 
 ROOT = Path(__file__).resolve().parents[1]
 TONE = (0, 0, 50, -50, 50, -50)
@@ -414,7 +421,7 @@ class LoudnessReferenceTests(unittest.TestCase):
                 info = analyze(module, loudness_reference(module, default=self.default))["samples"]["loudness_reference"]
                 self.assertEqual((info["source"], info["selection"], info["path"]),
                                  ("library", "automatic", str(self.default.resolve())))
-                self.assertIn("default sample bank exists", info["reason"])
+                self.assertIn("active sample bank is", info["reason"])
 
     def test_defaults_without_a_bank(self):
         for mode in ("declared", None):

@@ -161,11 +161,12 @@ def run(args: argparse.Namespace) -> dict:
                       "peak": args.peak}
             op = {"op": "recipe_sample", "name": args.name, "recipe": recipe, "slot": args.slot,
                   "replace": args.replace}
-            if args.volume is None:  # the same reference as synth add: the default bank when it exists
-                from .sample_library import DEFAULT_LIBRARY
+            if args.volume is None:  # the same reference as synth add: the active bank when it exists
+                from .sample_intake import active_library
                 from .synth_tools import library_exists
-                if library_exists(DEFAULT_LIBRARY):
-                    op.update(match="library", library=str(DEFAULT_LIBRARY))
+                bank = active_library()
+                if library_exists(bank):
+                    op.update(match="library", library=str(bank))
             for key, value in (("volume", args.volume), ("finetune", args.finetune)):
                 if value is not None:
                     op[key] = value

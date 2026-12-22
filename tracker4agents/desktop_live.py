@@ -4,6 +4,15 @@
 pending proposals and takes (its COMMENTS column is `desktop_comments.CommentPanel`). The session never touches Qt: this module is the adapter. Every
 session call from the window and every call from the server's threads runs on the GUI thread
 (`GuiDispatcher`), so the document is only ever edited there.
+
+Relies on: window._audio_token, window._discard_or_save, window._loop_epoch, window._update_title,
+window.agent_changed, window.agent_panel, window.audible, window.cache, window.comment_panel,
+window.current_order, window.document, window.is_playing, window.language, window.listen_to, window.live,
+window.live_status, window.meter, window.monitor_module, window.open_document, window.orders,
+window.pattern_model, window.pause_playback, window.playback_ms, window.sample_player, window.sample_tabs,
+window.seek_to, window.select_order, window.show_order, window.show_pattern, window.start_playback,
+window.state, window.stop, window.submit, window.table, window.web_status and the text helpers (`_bind`,
+`_button`, `_label`, `message`, `t`).
 """
 
 from __future__ import annotations
@@ -383,6 +392,7 @@ class AgentPanel(QWidget):
         self.window = window
         self.setObjectName("agentPanel")
         self.previewing: str | None = None
+        self._listen_token = 0             # the last proposal asked for with Listen
         self._proposals: list[dict] = []
         self.compare: dict | None = None   # A/B listening: {"take", "label", "module", "side": "A" | "B"}
         # The columns scroll inside the tab, so a small window does not clip the buttons under them.
@@ -684,8 +694,12 @@ class AgentPanel(QWidget):
             return
         audible = window.audible()
         window.message("Rendering the proposal…")
+        self._listen_token += 1
+        wanted = (self._listen_token, window._loop_epoch, window._audio_token, window.document, window.is_playing())
 
         def play(path):
+            if wanted != (self._listen_token, window._loop_epoch, window._audio_token, window.document, window.is_playing()):
+                return                     # playback, the song or the choice changed while it was rendered
             window.meter.reset()
             window.pause_playback()
             media_call(window.sample_player, "setSource", QUrl.fromLocalFile(str(path)))

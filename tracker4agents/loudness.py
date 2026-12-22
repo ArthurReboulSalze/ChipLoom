@@ -8,6 +8,7 @@ default volume, not of how loud a mix sounds.
 
 from __future__ import annotations
 
+import copy
 import math
 import statistics
 
@@ -156,11 +157,33 @@ def _quantile(values: list[float], fraction: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
+_references: dict[tuple, dict] = {}   # (manifest path, its time, its size) -> reference; a few banks at most
+
+
 def reference_from_library(library) -> dict:
-    """Aggregate levels per group from a SampleLibrary: count, median, spread and range. No names or IDs."""
+    """Aggregate levels per group from a SampleLibrary: count, median, spread and range. No names or IDs.
+
+    Measuring every entry of a large bank takes a while, so the result is remembered until the bank's manifest
+    changes (any addition, edit or removal rewrites it)."""
+    manifest = library._path("library.json")
+    try:
+        facts = manifest.stat()
+    except OSError:
+        return _measure_library(library)
+    key = (str(manifest), facts.st_mtime_ns, facts.st_size)
+    if key not in _references:
+        measured = _measure_library(library)
+        while len(_references) >= 4:
+            _references.pop(next(iter(_references)))
+        _references[key] = measured
+    return copy.deepcopy(_references[key])
+
+
+def _measure_library(library) -> dict:
+    from .sample_library import _sample
     levels: dict[str, list[float]] = {group: [] for group in GROUPS}
     for entry in library._manifest()["samples"]:
-        sample = library.read_sample(entry["id"])
+        sample = _sample(entry, library._pcm(entry))   # not read_sample, which reads the manifest again each time
         if not sample.pcm or not any(sample.pcm):
             continue
         result = measure(sample)

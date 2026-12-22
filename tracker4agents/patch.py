@@ -414,8 +414,10 @@ def _sample(module: Module, op: dict) -> dict:
 
 def _library_sample(module: Module, op: dict) -> dict:
     _fields(op, {"id"}, {"library", "slot", "replace", "adapt"})
-    from .sample_library import DEFAULT_LIBRARY, SampleLibrary
-    candidate, info = SampleLibrary(Path(op.get("library", DEFAULT_LIBRARY))).insert(
+    from .sample_intake import ensure_active_bank
+    from .sample_library import SampleLibrary
+    bank = Path(op["library"]) if op.get("library") else ensure_active_bank()
+    candidate, info = SampleLibrary(bank).insert(
         module, op["id"], op.get("slot"), bool(op.get("replace", False)), bool(op.get("adapt", False)))
     module.__dict__.update(candidate.__dict__)
     return info
@@ -602,13 +604,14 @@ def _sample_set_pcm(module: Module, op: dict) -> dict:
 def _sample_match_level(module: Module, op: dict) -> dict:
     """Set a sample's volume (and, only if volume 64 is not enough, clean gain) to its role's reference level.
 
-    The reference follows `synth_tools.automatic_reference` (explicit `library`, else the default bank when it
+    The reference follows `synth_tools.automatic_reference` (explicit `library`, else the active bank when it
     exists, else the fixed levels); `"match": "defaults"` forces the fixed levels and `"match": "library"`
     requires a bank. The role used is recorded in `metadata.sample_sources[slot]["role"]` (other provenance
     fields kept), so `report` compares the sample with the same group afterwards.
     """
     _fields(op, {"slot"}, {"role", "library", "match"})
-    from . import loudness, sample_library, sample_tools
+    from . import loudness, sample_tools
+    from .sample_intake import active_library
     from .synth_tools import automatic_reference, bank_entries, build, resolve_reference
     slot, before = _edit_target(module, op, drops_recipe=False)
     match = op.get("match", "auto")
@@ -620,8 +623,8 @@ def _sample_match_level(module: Module, op: dict) -> dict:
         reference = {**resolve_reference("defaults"), "path": None, "selection": "explicit",
                      "reason": "match 'defaults' was given; fixed reference levels."}
     elif match == "library" and op.get("library") is None:
-        reference = {**automatic_reference(sample_library.DEFAULT_LIBRARY),
-                     "reason": "match 'library' without 'library' uses the default sample bank."}
+        reference = {**automatic_reference(active_library()),
+                     "reason": "match 'library' without 'library' uses the active sample bank."}
     else:
         reference = automatic_reference(op.get("library"))
     sources = module.metadata.get("sample_sources") if isinstance(module.metadata, dict) else None

@@ -3,6 +3,8 @@
 `reconcile` is Qt-free: given the module as last loaded/saved (`base`), the module in the
 window (`mine`) and the one now on disk (`theirs`), it decides between nothing, a plain
 reload and a three-way merge. `DiskSync` watches the file and feeds `TrackerWindow.apply_external`.
+
+Relies on: window.apply_external, window.document and the text helpers (`message`).
 """
 
 from __future__ import annotations
@@ -65,6 +67,7 @@ class DiskSync(QObject):
         self.base: Module | None = None      # the module as last loaded or saved
         self._signature = None
         self._failed = None
+        self.refused = False                 # the file holds a version that could not be merged
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(self._schedule)
         self.debounce = QTimer(self)
@@ -93,6 +96,7 @@ class DiskSync(QObject):
         if self.watcher.directories():
             self.watcher.removePaths(self.watcher.directories())
         self.path = self.base = self._signature = self._failed = None
+        self.refused = False
 
     def _stat(self):
         try:
@@ -139,12 +143,23 @@ class DiskSync(QObject):
                 self._failed = signature
                 window.message("Cannot reload the changed file: {detail}", True, detail=exc)
             return "error"
-        self._signature, self._failed = signature, None
-        outcome = reconcile(self.base, document.module, theirs.module)
+        try:
+            outcome = reconcile(self.base, document.module, theirs.module)
+            if outcome.kind != "none":
+                window.apply_external(outcome.module, outcome.kind, outcome.conflicts)
+        except (ValueError, RuntimeError) as exc:
+            # Both versions are valid but their merge is not (the agent dropped a sample a new note plays). The
+            # file and `base` stay as they were, so the merge is tried again until one of the two changes, and a
+            # save asks before it overwrites the agent's version (`refused`).
+            if signature != self._failed:
+                self._failed = signature
+                window.message("The agent saved a version that does not fit your edits: {detail}", True, detail=exc)
+            self.refused = True
+            return "error"
+        self._signature, self._failed, self.refused = signature, None, False
         self.base = copy.deepcopy(theirs.module)
         if outcome.kind == "none":
             return "unchanged"
-        window.apply_external(outcome.module, outcome.kind, outcome.conflicts)
         self.applied.emit(outcome.kind, outcome.conflicts)
         return outcome.kind
 

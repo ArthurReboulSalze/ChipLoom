@@ -18,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 from . import formats
+from .archives import read_member
 from .model import XM_KEY_OFF, Module, ValidationError, playback_plan
 from .report import analyze
 
@@ -166,8 +167,8 @@ def _payloads(source: Path):
                     if member.file_size > MAX_FILE:
                         yield f"{source.name}/{member.filename}", None
                         continue
-                    yield f"{source.name}/{member.filename}", archive.read(member)
-        except zipfile.BadZipFile as exc:
+                    yield f"{source.name}/{member.filename}", read_member(archive, member)
+        except (zipfile.BadZipFile, RuntimeError) as exc:   # RuntimeError: an encrypted member
             raise ValidationError(f"{source.name}: not a readable ZIP archive.", "NORMS_INPUT") from exc
         return
     if source.suffix.lower() in EXTENSIONS:

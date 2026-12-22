@@ -63,18 +63,17 @@ def automatic_reference(library: Path | str | None = None, default: Path | str |
     """The loudness reference used when no match mode is forced, with `path`, `selection` and `reason`.
 
     One rule for `report`, `sample_match_level`, `synth add` and `synth palette`: an explicit `library`
-    wins (it must exist); else the default bank (`sample_library.DEFAULT_LIBRARY`, relative to the working
-    directory, or `default`) when it exists, for library and synthesized projects alike; else the fixed
-    defaults in `loudness.DEFAULT_REFERENCE_DB`.
+    wins (it must exist); else the active bank (`sample_intake.active_library`, or `default`) when it exists,
+    for library and synthesized projects alike; else the fixed defaults in `loudness.DEFAULT_REFERENCE_DB`.
     """
-    from . import sample_library
+    from .sample_intake import active_library
     if library is not None:
         return {**resolve_reference("library", library), "path": str(Path(library).resolve()),
                 "selection": "explicit", "reason": "A sample bank was given explicitly."}
-    folder = Path(sample_library.DEFAULT_LIBRARY if default is None else default)
+    folder = active_library() if default is None else Path(default)
     if library_exists(folder):
         return {**resolve_reference("library", folder), "path": str(folder.resolve()), "selection": "automatic",
-                "reason": f"No bank was given; the default sample bank exists at {folder.resolve()}."}
+                "reason": f"No bank was given; the active sample bank is {folder.resolve()}."}
     return {**resolve_reference("defaults"), "path": None, "selection": "automatic",
             "reason": f"No bank was given and there is no sample bank at {folder.resolve()}; fixed reference levels."}
 
