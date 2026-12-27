@@ -18,7 +18,8 @@ uv pip install --python .venv-train/Scripts/python.exe -r training/requirements.
 The scripts read the model from its folder, do not contact the Hub while they work, and keep the Hub's compiled
 kernels off (`HF_HUB_OFFLINE`, `USE_HUB_KERNELS`; set either yourself to override). On a 24 GB card gradient
 checkpointing must stay on for batches of 4,096 tokens and more; without it the run stops with a clear message
-instead of crawling (the scripts cap their video memory to what is free).
+instead of crawling (the scripts cap their video memory to what is free). The model needs about 14 GiB, but PyTorch
+keeps everything it touched: `--memory 15` holds a run to 15 GiB, so the machine stays usable meanwhile.
 
 ## Use
 
@@ -50,7 +51,9 @@ Ctrl+C: the current step ends and the state is saved. After a power cut, at most
 learning rate only comes down at the end of the whole run: a half-finished run is not at its best yet.
 
 Checked on 22 December 2026 with a tiny model on the processor (`--device cpu`): a run stopped twice and resumed ends
-with exactly the weights of a run that never stopped. The resume has not been exercised on the 3B model yet.
+with exactly the weights of a run that never stopped. On 27 December 2026
+the 3B run was stopped with `STOP` at steps 21 and 35 and resumed twice on the card, going on at the same step; with
+`--memory 15` it held 14.1 GiB at 1,500 to 1,700 tokens per second.
 
 ## First measurements (3 December 2026, RTX 3090, 49 reference modules, 2,606 training examples)
 

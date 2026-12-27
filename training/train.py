@@ -127,6 +127,10 @@ def main() -> int:
     parser.add_argument("--checkpointing", action=argparse.BooleanOptionalAction, default=True,
                         help="Gradient checkpointing (on by default): far less video memory, some more time "
                              "per step. Without it a 24 GB card cannot hold a 4,096-token batch of this model.")
+    parser.add_argument("--memory", type=float, metavar="GIB",
+                        help="Video memory this run may hold, to leave the rest to other programs (default: all that is "
+                             "free but 0.5). PyTorch keeps what it touched once, so without it a run needing 14 GiB "
+                             "ends up holding the whole card.")
     parser.add_argument("--evaluate-every", type=int, default=0, help="Also evaluate every N steps (0: start and end).")
     parser.add_argument("--evaluation-examples", type=int, default=0,
                         help="Validation examples used, spread over the held-out songs (0: all).")
@@ -190,7 +194,10 @@ def main() -> int:
     # every step just takes minutes. Capping the process to what is free now turns that into a clear error.
     if on_gpu:
         free, total = torch.cuda.mem_get_info()
-        torch.cuda.set_per_process_memory_fraction(max(0.1, min(1.0, (free - 2 ** 29) / total)))
+        allowed = free - 2 ** 29
+        if args.memory is not None:
+            allowed = min(allowed, args.memory * 2 ** 30)
+        torch.cuda.set_per_process_memory_fraction(max(0.1, min(1.0, allowed / total)))
     if args.scratch and saved:
         core = model = LlamaForCausalLM.from_pretrained(str(saved / "weights"), dtype=torch.float32).to(args.device)
     elif args.scratch:
@@ -331,11 +338,19 @@ def main() -> int:
                 progress["position"] = 0
                 queue = epoch_batches(train, args.batch_tokens, args.seed, progress["epoch"])
             ids, mask, labels = tensors(queue[progress["position"]], train)
-            try:
-                with torch.autocast(args.device, dtype=torch.bfloat16, enabled=on_gpu):
-                    loss, _ = loss_of(ids, mask, labels)
-                loss.backward()
-            except torch.OutOfMemoryError:
+            for attempt in range(2):
+                try:
+                    with torch.autocast(args.device, dtype=torch.bfloat16, enabled=on_gpu):
+                        loss, _ = loss_of(ids, mask, labels)
+                    loss.backward()
+                    break
+                except torch.OutOfMemoryError:
+                    # Often only blocks of other sizes left in PyTorch's reserve: once more with an empty one.
+                    loss = None
+                    optimizer.zero_grad(set_to_none=True)
+                if attempt == 0:
+                    torch.cuda.empty_cache()
+            if loss is None:
                 reason = "out_of_memory"      # nothing was learned from this batch: a resumed run starts with it again
                 write({"event": reason, "step": progress["step"] + 1, "batch_tokens": ids.numel(),
                        "advice": "free video memory and --resume, or start again with a lower --batch-tokens; keep "
@@ -368,7 +383,8 @@ def main() -> int:
                        "learning_rate": schedule.get_last_lr()[0],
                        "tokens_per_second": round(window_tokens / window_seconds),
                        "seconds_per_step": round(window_seconds / len(window_loss), 3),
-                       "peak_memory_gib": round(torch.cuda.max_memory_allocated() / 2 ** 30, 2) if on_gpu else None})
+                       "peak_memory_gib": round(torch.cuda.max_memory_allocated() / 2 ** 30, 2) if on_gpu else None,
+                       "held_memory_gib": round(torch.cuda.memory_reserved() / 2 ** 30, 2) if on_gpu else None})
                 window_loss, window_tokens, window_seconds = [], 0, 0.0
             if args.evaluate_every and step % args.evaluate_every == 0 and step < args.steps:
                 judge()
