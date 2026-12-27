@@ -26,7 +26,7 @@ Version 0.8 groups what was proposed after 0.7 as four releases (0.8 to 1.0).
 | --- | --- |
 | Consolidation | MCP adapter tested with the official Python SDK as a client, and documented configurations; window: drag-and-drop of blocks, comparing a take with the current song, a reliable "agent connected" indicator, agent `open` requests that never time out on the owner's prompt; Linux desktop tested on a real Debian machine (X11, PipeWire output); CI actions on current versions |
 | Sound workshop in the window | Sample editor (loop points, volume, fine tune, trim) on undoable copies; recipe editor with immediate listening and waveform drawing; sample levels against the bank with one-click matching; reusable instruments (a sample plus a short effect phrase) |
-| Browser studio | A local web page joining the same live session as the window, opened by its address, with no code; listening, an editable grid and the Agent tab, usable from a tablet; works with a headless `live serve` too |
+| Browser studio | A local web page joining the same live session as the window, opened by its address, with no code (a device of the local network waits for the owner's permission); listening, an editable grid and the Agent tab, usable from a tablet; works with a headless `live serve` too |
 | Wider formats | `E6x` pattern loops and `EEx` pattern delays, more four-channel MOD variants, MOD with 2 to 32 channels, and a first XM profile with its own validation, all editable in the window |
 | Playing by ear | Keyboard audition of the current instrument, sample, recipe or instrument, up to 6 notes mixed with the song in the real-time stream |
 

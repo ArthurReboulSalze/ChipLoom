@@ -323,12 +323,19 @@ FR = {
     "Allow devices on my local network": "Autoriser les appareils de mon réseau local",
     "Opens the studio (and only the studio) to this computer's private network addresses.":
         "Ouvre le studio (et lui seul) aux adresses du réseau privé de cet ordinateur.",
+    "A device ({address}) asks to join: Agent menu, Open in a browser…":
+        "Un appareil ({address}) demande à rejoindre : menu Agent, Ouvrir dans un navigateur…",
+    "A device ({address}) asks to join. Allow it only if it shows the number {number}.":
+        "Un appareil ({address}) demande à rejoindre. Autorise-le seulement s'il affiche le numéro {number}.",
+    "{count} asking to join": "{count} en attente", "This device is no longer asking.": "Cet appareil ne demande plus à rejoindre.",
+    "Allow": "Autoriser", "Refuse": "Refuser", "Disconnect": "Déconnecter",
+    "connected": "connecté", "asks to join": "demande à rejoindre", "refused": "refusé",
     "The local network could not be opened: {detail}": "Le réseau local n'a pas pu être ouvert : {detail}",
-    "Anyone on that network who knows the address can listen and edit, and the traffic is plain HTTP. Turn it on only on a network you trust.":
-        "Quiconque est sur ce réseau et connaît l'adresse peut écouter et modifier, et le trafic est en HTTP simple. Ne l'active que sur un réseau de confiance.",
+    "A device that opens the address waits until you allow it. The traffic is plain HTTP: someone on that network could read it. Turn it on only on a network you trust.":
+        "Un appareil qui ouvre l'adresse attend que tu l'autorises. Le trafic est en HTTP simple : quelqu'un sur ce réseau pourrait le lire. Ne l'active que sur un réseau de confiance.",
     "LAN listeners are not running yet.": "Le réseau local n'est pas encore ouvert.",
     "CONNECTED BROWSERS": "NAVIGATEURS CONNECTÉS", "Device": "Appareil", "Browser": "Navigateur", "Network": "Réseau",
-    "Last seen": "Dernière activité", "local network": "réseau local", "this computer": "cet ordinateur",
+    "Last seen": "Dernière activité", "Status": "État", "local network": "réseau local", "this computer": "cet ordinateur",
     "No browser is connected yet.": "Aucun navigateur n'est encore connecté.",
     "Live collaboration is off: turn it on in the Agent menu to open the song in a browser.":
         "La collaboration en direct est désactivée : active-la dans le menu Agent pour ouvrir le morceau dans un navigateur.",

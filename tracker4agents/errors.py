@@ -166,6 +166,18 @@ def english_message(exc: BaseException) -> str:
     return english_text(str(exc))
 
 
+# The folders of a path, up to its last separator. A drive or share path may hold spaces; a POSIX one is taken
+# between quotes with its spaces, or bare without them. `http://host/a` and `4/4` are left alone.
+_FOLDERS = re.compile(r"""(?:\b[A-Za-z]:[\\/]|\\\\)[^\n"'<>|*?:]*[\\/]"""
+                      r"""|(?<=["'])/[^\n"']*/"""
+                      r"""|(?<![\w.:/\\<>-])/(?:[^\s"'/:]+/)+""")
+
+
+def hide_folders(text: str) -> str:
+    """`text` with file names instead of full paths, for a reader who must not learn the owner's folders."""
+    return _FOLDERS.sub("", text)
+
+
 def error_payload(exc: BaseException) -> dict:
     """The structured failure emitted on stderr by the CLI."""
     original = str(exc)

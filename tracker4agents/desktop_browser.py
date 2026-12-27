@@ -3,10 +3,10 @@
 The browser studio (`tracker4agents/web`) lets a tablet or another browser listen to the open song and edit it
 as `human-web`. There is no code to type: this dialog shows where to point the browser (with Copy and Open),
 can open the studio to the private network (plain HTTP, hence the warning) and lists the browsers that joined.
-Nothing here holds a token: the live server does.
+A device of the network waits until the owner allows it here, after comparing the number it shows. The network
+option closes with the window: it is not remembered. Nothing here holds a token: the live server does.
 
-Relies on: window._save_preferences, window.live, window.state and the text helpers (`_bind`, `_button`,
-`_label`, `message`, `t`).
+Relies on: window.live and the text helpers (`_bind`, `_button`, `_label`, `message`, `t`).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout)
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .model import ValidationError
 
@@ -22,7 +22,8 @@ REFRESH_MS = 1000
 
 
 class BrowserDialog(QDialog):
-    COLUMNS = ("Device", "Browser", "Network", "Last seen")
+    COLUMNS = ("Device", "Browser", "Network", "Status", "Last seen")
+    STATUS = {"approved": "connected", "waiting": "asks to join", "refused": "refused"}
 
     def __init__(self, window):
         super().__init__(window)
@@ -74,6 +75,23 @@ class BrowserDialog(QDialog):
         self.warning.setProperty("error", True)
         layout.addWidget(self.warning)
 
+        # The device that asks to join: one line, and the owner's answer beside it.
+        self.asking = QWidget()
+        request = QHBoxLayout(self.asking)
+        request.setContentsMargins(0, 0, 0, 0)
+        self.question = QLabel()
+        self.question.setObjectName("deviceRequest")
+        self.question.setWordWrap(True)
+        self.question.setTextFormat(Qt.TextFormat.PlainText)
+        request.addWidget(self.question, 1)
+        self.allow_button = window._button("Allow", lambda *_: self.decide(self.asking_id, True), "allowDevice")
+        self.refuse_button = window._button("Refuse", lambda *_: self.decide(self.asking_id, False), "refuseDevice")
+        for control in (self.allow_button, self.refuse_button):
+            control.setAutoDefault(False)          # Enter never lets a device in
+            request.addWidget(control)
+        self.asking_id: str | None = None
+        layout.addWidget(self.asking)
+
         layout.addWidget(window._label("CONNECTED BROWSERS", "section"))
         self.devices_table = QTableWidget(0, len(self.COLUMNS))
         self.devices_table.setObjectName("connectedBrowsers")
@@ -83,10 +101,14 @@ class BrowserDialog(QDialog):
         self.devices_table.verticalHeader().hide()
         self.devices_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.devices_table.setMinimumHeight(110)
+        self.devices_table.itemSelectionChanged.connect(self.update_change_button)
         layout.addWidget(self.devices_table, 1)
         self.empty = window._label("No browser is connected yet.", "muted")
         layout.addWidget(self.empty)
         buttons = QHBoxLayout()
+        self.change_button = window._button("Disconnect", self.change_selected, "changeDevice")
+        self.change_button.setAutoDefault(False)
+        buttons.addWidget(self.change_button)
         buttons.addStretch()
         self.close_button = window._button("Close", self.close, "closeBrowserDialog")
         buttons.addWidget(self.close_button)
@@ -154,7 +176,7 @@ class BrowserDialog(QDialog):
         self.warning.setVisible(bool(text))
 
     def set_lan(self, on: bool):
-        """Open or close the studio to the private network; the choice is remembered for the next start."""
+        """Open or close the studio to the private network, until the window closes."""
         if not self.running():
             return
         try:
@@ -165,11 +187,7 @@ class BrowserDialog(QDialog):
             self.lan.blockSignals(False)
             self.warning.setText(self.window.t("The local network could not be opened: {detail}", detail=exc))
             self.warning.setVisible(True)
-            self.window.state.values["web_lan"] = False
-            self.window._save_preferences()
             return
-        self.window.state.values["web_lan"] = bool(on)
-        self.window._save_preferences()
         self.refresh()
 
     def copy_url(self):
@@ -190,14 +208,53 @@ class BrowserDialog(QDialog):
         table = self.devices_table
         table.setRowCount(len(devices))
         for row, device in enumerate(devices):
-            network = self.window.t("local network" if device.get("listener") == "lan" else "this computer")
-            for column, text in enumerate((device.get("name") or device["id"], device.get("agent", ""), network,
-                                           device.get("last_seen", ""))):
+            network = self.window.t("local network" if device["listener"] == "lan" else "this computer")
+            if device["address"] and device["listener"] == "lan":
+                network += f" ({device['address']})"
+            for column, text in enumerate((device["name"], device["agent"], network,
+                                           self.window.t(self.STATUS[device["status"]]), device["last_seen"])):
                 item = QTableWidgetItem(text)
-                item.setToolTip(device.get("agent", ""))
+                item.setToolTip(device["agent"])
+                item.setData(Qt.ItemDataRole.UserRole, (device["id"], device["listener"], device["status"]))
                 table.setItem(row, column, item)
         self.empty.setVisible(not devices)
         table.setVisible(bool(devices))
+        asking = next((device for device in devices if device["status"] == "waiting"), None)
+        self.asking_id = asking["id"] if asking else None
+        self.asking.setVisible(asking is not None)
+        if asking:
+            self.question.setText(self.window.t("A device ({address}) asks to join. Allow it only if it shows the "
+                                                "number {number}.", address=asking["address"], number=asking["number"]))
+        self.update_change_button()
+
+    def selected_device(self) -> tuple | None:
+        """(id, listener, status) of the selected row."""
+        row = self.devices_table.currentRow()
+        item = self.devices_table.item(row, 0) if row >= 0 and self.devices_table.selectedItems() else None
+        return tuple(item.data(Qt.ItemDataRole.UserRole)) if item else None
+
+    def update_change_button(self):
+        """One button for the selected device of the network: disconnect it, or let a refused one in after all."""
+        device = self.selected_device()
+        usable = device is not None and device[1] == "lan" and device[2] != "waiting"
+        self.change_button.setVisible(usable)
+        if usable:
+            self.change_button.setText(self.window.t("Disconnect" if device[2] == "approved" else "Allow"))
+
+    def change_selected(self, *_):
+        device = self.selected_device()
+        if device is not None and device[1] == "lan" and device[2] != "waiting":
+            self.decide(device[0], device[2] == "refused")
+
+    def decide(self, device_id: str | None, allow: bool):
+        """The owner's answer. A device that stopped asking meanwhile is only reported."""
+        if device_id is None or not self.running():
+            return
+        try:
+            self.session.web_decide(device_id, allow)
+        except ValidationError:
+            self.window.message("This device is no longer asking.", True)
+        self.tick()
 
     def tick(self):
         self.update_devices()

@@ -5,8 +5,9 @@ embeds a `LiveSession` and a `LiveServer`; an agent talks to the server through
 `LiveClient` (or `chiploom live ...`). Headless, `chiploom live serve SOURCE` hosts the
 same session without a window.
 
-A browser can join the same session through `/web/` (see `tracker4agents.web`): it joins by itself
-when the owner opens the studio address, it edits as `human-web`, and the agent API stays loopback-only.
+A browser can join the same session through `/web/` (see `tracker4agents.web`): on this computer it joins by
+itself when the owner opens the studio address, from the local network it waits until the owner allows it. It
+edits as `human-web`, and the agent API stays loopback-only.
 
 The session keeps a journal of who changed what (`human` edits made in the window, agent
 patches), detects overlapping edits through `base_revision`, offers proposals the owner
@@ -130,6 +131,11 @@ def _sample_digest(sample) -> str:
     return hashlib.sha256(bytes(value & 255 for value in sample.pcm)).hexdigest()
 
 
+def _marks(comment: dict) -> list[tuple]:
+    """What identifies the text of a comment, then of each of its replies (see `LiveSession._comment_view`)."""
+    return [(item.get("author"), item.get("at"), item.get("text")) for item in (comment, *comment["replies"])]
+
+
 def _guarded(method):
     """Run a public method through the session dispatcher, under the session lock."""
     @functools.wraps(method)
@@ -179,6 +185,7 @@ class LiveSession:
         self._proposal_counter = 0
         self._takes: list[dict] = []
         self._take_counter = 0
+        self._written: set[tuple] = set()      # marks of the comments and replies written during this session
         self._handlers: dict[str, Callable[[dict], Any]] = {}
         self.web = WebAccess()
         # time.monotonic() of the last authenticated agent API call, reads included.
@@ -407,7 +414,8 @@ class LiveSession:
                   "open_comments": open_comments,
                   "sample_source": module.metadata.get("sample_source") if isinstance(module.metadata, dict) else None,
                   "bank": _active_bank(),
-                  "takes": len(self._takes), "window": bool(self._handlers), "web_devices": len(self.web.devices()),
+                  "takes": len(self._takes), "window": bool(self._handlers),
+                  "web_devices": sum(item["status"] == "approved" for item in self.web.devices()),
                   "last_change": last and {"revision": last["revision"], "author": last["author"],
                                            "label": last["label"], "at": last["at"]}}
         return result
@@ -466,8 +474,21 @@ class LiveSession:
     # --- browsers -----------------------------------------------------------------------
 
     def web_devices(self) -> list[dict]:
-        """Connected browsers: id, name, agent (user agent), listener, joined_at, last_seen, expires_at."""
+        """Browsers that joined or ask to: id, name, agent (user agent), listener, address, status (`approved`,
+        `waiting` or `refused`), number (what a waiting device shows), joined_at, last_seen, expires_at."""
         return self.web.devices()
+
+    @_guarded
+    def web_asked(self, device: dict) -> None:
+        """A device of the local network asks to join: tell the listeners (the window shows it to the owner)."""
+        self._emit("web", {"action": "asked", "device": dict(device)})
+
+    @_guarded
+    def web_decide(self, device_id: str, allow: bool) -> dict:
+        """The owner allows or refuses (or disconnects) a device of the local network."""
+        device = self.web.decide(device_id, allow)
+        self._emit("web", {"action": "allowed" if allow else "refused", "device": dict(device)})
+        return device
 
     # --- proposals ----------------------------------------------------------------------
 
@@ -560,9 +581,12 @@ class LiveSession:
 
     # --- comments (see comments.py) ----------------------------------------------------
 
-    def _comment_event(self, comment: dict, action: str, author: str) -> dict:
-        """Journal a comment change (an empty diff, kind "comment") and tell the listeners."""
+    def _comment_event(self, comment: dict, action: str, author: str, wrote: bool = True) -> dict:
+        """Journal a comment change (an empty diff, kind "comment") and tell the listeners. `wrote`: the action
+        added a text, the comment's own or its last reply."""
         view = comment_store.view(comment)
+        if wrote:
+            self._written.add(_marks(comment)[0 if action == "created" else -1])
         entry = self._record(author, comment_store.label(comment, action), {"cells": []}, "comment",
                              {"comment": comment["id"], "action": action, "place": comment["place"]})
         self._emit("change", _public(entry))
@@ -574,8 +598,16 @@ class LiveSession:
         """Comments with the given status ("open" by default; None or "all" for every one)."""
         if status not in (None, "all", *comment_store.STATUSES):
             raise ValidationError("status: open, resolved or all expected.", "COMMENT_INVALID")
-        return [comment_store.view(item) for item in self.document.comments
+        return [self._comment_view(item) for item in self.document.comments
                 if status in (None, "all") or item["status"] == status]
+
+    def _comment_view(self, comment: dict) -> dict:
+        """A comment with `from_file`, true when it (or a reply) was not written during this session: its author
+        is then what the project file says, and a project can come from someone else."""
+        view = comment_store.view(comment)
+        for item, mark in zip((view, *view["replies"]), _marks(comment)):
+            item["from_file"] = mark not in self._written
+        return view
 
     @_guarded
     def add_comment(self, text: object, place: object = None, author: str = "human") -> dict:
@@ -606,7 +638,7 @@ class LiveSession:
         if text is not None:
             comment_store.reply(comment, text, author)
         comment_store.set_status(comment, wanted, author)
-        return self._comment_event(comment, "reopened" if reopen else "resolved", author)
+        return self._comment_event(comment, "reopened" if reopen else "resolved", author, text is not None)
 
     # --- takes --------------------------------------------------------------------------
 
@@ -890,14 +922,27 @@ API: dict[str, Callable[[LiveSession, dict], dict]] = {
 # Methods that need the server itself (listeners, URLs) rather than only the session. They are
 # part of the loopback bearer-token API: an agent can read the studio addresses and the connected
 # browsers, but only the owner (command line flag or window setting) can open the LAN listener.
+def _api_web_decide(server: LiveServer, params: dict) -> dict:
+    _params(params, ("id", "allow"))
+    if server.kind == "desktop":
+        raise ValidationError("The owner allows devices in the ChipLoom window (Agent menu, Open in a browser).",
+                              "LIVE_WEB_OWNER")
+    return {"device": server.session.web_decide(params["id"], _flag(params["allow"], "allow"))}
+
+
 SERVER_API: dict[str, Callable[[LiveServer, dict], dict]] = {
     "web_status": lambda s, p: s.web_info() if _params(p) == {} else {},
+    "web_decide": _api_web_decide,      # headless sessions only: with a window, the owner decides there
 }
 HTTP_STATUS = {"LIVE_AUTH": 401, "LIVE_CONFLICT": 409, "LIVE_NO_WINDOW": 503, "LIVE_UNKNOWN_METHOD": 404,
                "LIVE_TOO_LARGE": 413, "LIVE_BAD_REQUEST": 400, "LIVE_METHOD": 405, "LIVE_FORBIDDEN": 403,
-               "LIVE_WEB_OFF": 404, "LIVE_WEB_AUTH": 401, "LIVE_CSRF": 403,
+               "LIVE_WEB_OFF": 404, "LIVE_WEB_AUTH": 401, "LIVE_CSRF": 403, "LIVE_WEB_WAITING": 403,
+               "LIVE_WEB_REFUSED": 403, "LIVE_WEB_OWNER": 403, "LIVE_WEB_FULL": 429,
                "LIVE_BUSY": 429, "LIVE_RENDER_UNAVAILABLE": 503}
 DRAIN_LIMIT = 64 * 1024 * 1024
+LAN_DRAIN_LIMIT = 1024 * 1024     # what is read of a refused body from the local network
+LAN_CONNECTIONS = 48              # simultaneous connections of the local network, all devices together
+LAN_CONNECTIONS_EACH = 12         # and of one address (a browser opens about six)
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
 
@@ -927,11 +972,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
         self.send_bytes(status, body, "application/json; charset=utf-8", headers)
 
-    def send_error_payload(self, exc: Exception, extra: dict | None = None, headers: dict | None = None) -> None:
-        """A structured failure with the status its code maps to (conflicts carry their details)."""
-        payload = error_payload(exc)
+    def send_error_payload(self, exc: Exception, extra: dict | None = None, headers: dict | None = None,
+                           clean: Callable[[dict], dict] = lambda payload: payload) -> None:
+        """A structured failure with the status its code maps to (conflicts carry their details). `clean`
+        rewrites the payload for a reader who must not see all of it (the studio)."""
+        payload = clean(error_payload(exc))
         if isinstance(exc, LiveConflict):
-            return self.send_json(409, {**payload, "conflicts": exc.conflicts, "revision": exc.revision}, headers)
+            return self.send_json(409, clean({**payload, "conflicts": exc.conflicts, "revision": exc.revision}), headers)
         status = HTTP_STATUS.get(payload["code"], 422 if isinstance(exc, ValueError) else 500)
         self.send_json(status, {**payload, **(extra or {})}, headers)
 
@@ -942,7 +989,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self._send(status, {"ok": False, "error": "ValidationError", "code": code, "message": message, **extra})
 
     def drain(self, length: int) -> None:
-        remaining = min(length, DRAIN_LIMIT)
+        remaining = min(length, DRAIN_LIMIT if self.server.role == "loopback" else LAN_DRAIN_LIMIT)  # type: ignore[attr-defined]
         try:
             while remaining > 0:
                 chunk = self.rfile.read(min(65536, remaining))
@@ -1023,6 +1070,34 @@ class _Httpd(http.server.ThreadingHTTPServer):
     role = "loopback"                 # "loopback" serves the agent API and the web studio; "lan" only the studio
     allowed_hosts: frozenset = frozenset()
 
+    def __init__(self, *args, **kwargs):
+        self._open: dict[str, int] = {}          # connections being answered, by address
+        self._open_lock = threading.Lock()
+        super().__init__(*args, **kwargs)
+
+    def verify_request(self, request, client_address) -> bool:
+        """On the local network, a device cannot hold every thread: connections beyond the limits are closed."""
+        if self.role != "lan":
+            return True
+        address = client_address[0]
+        with self._open_lock:
+            if sum(self._open.values()) >= LAN_CONNECTIONS or self._open.get(address, 0) >= LAN_CONNECTIONS_EACH:
+                return False
+            self._open[address] = self._open.get(address, 0) + 1
+        return True
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            if self.role == "lan":
+                with self._open_lock:
+                    left = self._open.get(client_address[0], 0) - 1
+                    if left > 0:
+                        self._open[client_address[0]] = left
+                    else:
+                        self._open.pop(client_address[0], None)
+
 
 class _Httpd6(_Httpd):
     address_family = socket.AF_INET6
@@ -1060,8 +1135,9 @@ class LiveServer:
     The studio is reachable on the same loopback listener. For a tablet or phone on the
     same network, `enable_lan(True)` (or `lan=True`) starts extra listeners bound to this computer's
     private network addresses. Those listeners serve **only** `/web/`: the agent API, the bearer token
-    and the discovery file never leave loopback. There is no code to type: a browser joins by
-    opening the address, and LAN traffic is plain HTTP.
+    and the discovery file never leave loopback. There is no code to type: a browser of this computer
+    joins by opening the address, a device of the network waits until the owner allows it. LAN
+    traffic is plain HTTP.
     """
 
     def __init__(self, session: LiveSession, host: str = "127.0.0.1", port: int = 0, token: str | None = None,
@@ -1123,8 +1199,8 @@ class LiveServer:
         """What the owner needs: studio URLs, connected browsers, the plain-HTTP warning when on the LAN."""
         info = {**self.web_urls(), "enabled": self.web_enabled, "devices": self.session.web_devices()}
         if info["lan"]:
-            info["warning"] = ("Anyone on that network who knows the address can listen and edit, and the traffic is plain HTTP. "
-                               "Turn it on only on a network you trust.")
+            info["warning"] = ("A device that opens the address waits until you allow it. The traffic is plain HTTP: someone "
+                               "on that network could read it. Turn it on only on a network you trust.")
         elif self.lan_enabled:
             info["warning"] = "LAN listeners are not running yet."
         else:

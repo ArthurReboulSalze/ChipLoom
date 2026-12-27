@@ -114,7 +114,11 @@ def load(metadata: object) -> list[dict]:
                 or item["status"] not in STATUSES:
             raise ValidationError(f"metadata.comments[{index}]: expected a comment object (id, text, status open or "
                                   "resolved).", "COMMENT_INVALID")
-        result.append({"author": "human", "at": None, "place": None, "cells": [], "replies": [], "resolved_by": None,
+        replies = item.get("replies", [])
+        if not isinstance(replies, list) or not all(isinstance(reply, dict) for reply in replies):
+            raise ValidationError(f"metadata.comments[{index}].replies: a list of objects expected.", "COMMENT_INVALID")
+        # No author in the file: it is not presented as the owner's.
+        result.append({"author": "file", "at": None, "place": None, "cells": [], "replies": [], "resolved_by": None,
                        "resolved_at": None, **copy.deepcopy(item)})
     return result
 

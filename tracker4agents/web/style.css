@@ -135,6 +135,7 @@ button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
 .connect-card h1 { font-size: 24px; font-weight: 650; line-height: 1.15; letter-spacing: -.035em; text-align: center; }
 .connect-status { display: flex; align-items: center; justify-content: center; gap: var(--s3); color: var(--muted); min-height: 24px; }
 .connect-status:has(#connect-spinner[hidden]):has(#connect-text[hidden]) { display: none; }
+.connect-number { font-family: var(--mono, monospace); font-size: 34px; letter-spacing: .2em; text-align: center; }
 .connect-error { color: var(--error); font-size: 14px; text-align: center; text-wrap: balance; }
 .connect-error:empty { display: none; }
 .connect-card .primary { min-height: 52px; font-size: 16px; }

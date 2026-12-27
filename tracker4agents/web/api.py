@@ -86,6 +86,10 @@ def _status(c: Call, p: dict) -> dict:
     path = context.pop("path", None)
     context.pop("last_change", None)
     context.pop("bank", None)   # a folder of the owner's machine: the page never learns paths
+    if isinstance(context.get("pending_request"), dict):
+        pending = dict(context["pending_request"])
+        waiting = pending.pop("path", None)
+        context["pending_request"] = {**pending, "file": os.path.basename(waiting) if waiting else None}
     return {**context, "file": os.path.basename(path) if path else None, **_header(c),
             "device": c.session.web.view(c.device), "lan": c.server.lan_enabled,
             "render": {"engine": renderer.engine_name(), "max_seconds": renderer.MAX_SECONDS,
@@ -238,7 +242,9 @@ def _ascii_json(value: dict) -> str:
 
 def _devices(c: Call, p: dict) -> dict:
     _params(p)
-    return {"devices": [{**item, "current": item["id"] == c.device["id"]} for item in c.session.web_devices()]}
+    return {"devices": [{**{key: value for key, value in item.items() if key not in ("address", "number")},
+                         "current": item["id"] == c.device["id"]}
+                        for item in c.session.web_devices() if item["status"] == "approved"]}
 
 
 WEB_API: dict[str, Callable[[Call, dict], Any]] = {

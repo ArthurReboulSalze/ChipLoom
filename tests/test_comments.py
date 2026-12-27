@@ -91,6 +91,20 @@ class CommentModelTests(Base):
         self.assertFalse(reopened.dirty)
         self.assertEqual(project.load(self.project).metadata["comments"][0]["place"], PLACE)
 
+    def test_what_came_with_the_file_is_told_from_what_was_written_now(self):
+        self.session.add_comment("Keep this fill", PLACE, "human")
+        self.assertFalse(self.session.comments()[0]["from_file"])
+        self.document.save_project(self.project)
+        self.assertNotIn("from_file", self.project.read_text(encoding="utf-8"))
+        self.session.reset(Document.open(self.project))              # the same session reads its own file again
+        self.assertFalse(self.session.comments()[0]["from_file"])
+        other = LiveSession(Document.open(self.project))             # another day, or another person
+        self.assertTrue(other.comments()[0]["from_file"])
+        other.reply_comment("c1", "Done", "agent")
+        comment = other.comments()[0]
+        self.assertEqual((comment["from_file"], comment["replies"][0]["from_file"]), (True, False))
+        self.assertEqual(comments.load({"comments": [{"id": "c1", "text": "x", "status": "open"}]})[0]["author"], "file")
+
     def test_malformed_stored_comments_are_refused(self):
         module = project.load(self.project)
         module.metadata["comments"] = [{"id": "c1", "text": "x", "status": "maybe"}]

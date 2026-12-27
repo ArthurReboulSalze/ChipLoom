@@ -351,6 +351,20 @@ class LanguageBoundaryTests(unittest.TestCase):
                  "Pattern 2: cell (4, 1) defined twice — events[3] existing: C-2 01 / events[7] new: E-2 01.")):
             self.assertEqual(english_text(french), english)
 
+    def test_hide_folders_keeps_file_names_and_ordinary_text(self):
+        from tracker4agents.errors import hide_folders
+        for text, expected in (
+                (r"[Errno 2] No such file or directory: 'C:\\Users\\Ann Lee\\songs\\a b.mod'",
+                 "[Errno 2] No such file or directory: 'a b.mod'"),
+                (r"ffmpeg: C:\Program Files\ff\ffmpeg.exe: exit 1", "ffmpeg: ffmpeg.exe: exit 1"),
+                ("Cannot read D:/Music/one.xm", "Cannot read one.xm"),
+                (r"\\server\share\x.wav is gone", "x.wav is gone"),
+                ("No such file: '/home/ann lee/songs/a b.mod'", "No such file: 'a b.mod'"),
+                ("Cannot read /home/ann/one.xm.", "Cannot read one.xm."),
+                ("Row 4/4, use http://127.0.0.1:80/web/ or C-2 / D-2.", "Row 4/4, use http://127.0.0.1:80/web/ or C-2 / D-2."),
+                ("Pattern 0, row 10: unknown note.", "Pattern 0, row 10: unknown note.")):
+            self.assertEqual(hide_folders(text), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

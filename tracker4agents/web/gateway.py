@@ -4,13 +4,16 @@ Defences, in the order they apply to every request on `/web/`:
 
 * there is no code to type: `POST /web/join` hands a same-origin page its own cookie and CSRF value;
   what keeps another website out is the checks below, not a secret;
+* a device of the local network waits after joining until the owner allows it (`access`): before that every
+  API call answers `LIVE_WEB_WAITING`;
 * the listener decides what is served (`role`): the LAN listener never serves the agent API;
 * the client must be loopback, or private/link-local on the LAN listener;
 * `Host` must be one of this listener's own names (DNS rebinding);
 * a POST must be JSON, come from this exact origin (`Origin` equals `http://<Host>`; `Sec-Fetch-Site`
   must say same-origin when sent), and the API also needs the HttpOnly SameSite=Strict cookie plus
   the per-device CSRF header;
-* no CORS headers are ever sent, and every answer carries a strict Content-Security-Policy.
+* no CORS headers are ever sent, and every answer carries a strict Content-Security-Policy;
+* an error never carries a folder of the owner's machine (`errors.hide_folders`).
 """
 
 from __future__ import annotations
@@ -22,7 +25,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import brand
+from ..errors import hide_folders
+from ..model import ValidationError
+from . import access, brand
 from .api import WEB_API, Binary, Call
 
 DIRECTORY = Path(__file__).resolve().parent
@@ -177,6 +182,17 @@ def _body(handler, limit: int) -> dict | None:
     return params
 
 
+def _without_folders(value: Any) -> Any:
+    """An error payload as the page may read it: file names stay, folders go."""
+    if isinstance(value, str):
+        return hide_folders(value)
+    if isinstance(value, dict):
+        return {key: _without_folders(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_folders(item) for item in value]
+    return value
+
+
 def _join(handler, owner, httpd, host: str) -> None:
     """Give this page its cookie and CSRF value. Same-origin only: a page on another origin is refused
     before its body is read, so it cannot become a device or read the answer. A browser that already
@@ -194,7 +210,13 @@ def _join(handler, owner, httpd, host: str) -> None:
     if record is not None:
         return handler.send_json(200, {"ok": True, "csrf": record["csrf"], "device": web.view(record), "author": "human-web"},
                                  SECURITY_HEADERS)
-    token, device = web.join(listener=httpd.role, agent=handler.headers.get("User-Agent") or "", name=params.get("name"))
+    try:
+        token, device = web.join(listener=httpd.role, agent=handler.headers.get("User-Agent") or "",
+                                 name=params.get("name"), address=handler.peer())
+    except ValidationError as exc:
+        return handler.send_error_payload(exc, None, SECURITY_HEADERS)
+    if device["status"] == access.WAITING:
+        owner.session.web_asked(device)
     cookie = (f"{cookie_name(httpd.server_address[1])}={token}; Path=/web; HttpOnly; SameSite=Strict; "
               f"Max-Age={int(web.token_ttl)}")
     record = web.authenticate(token, httpd.role)
@@ -218,6 +240,11 @@ def _api(handler, owner, httpd, host: str, method: str) -> None:
     device = _device(handler, owner, httpd)
     if device is None:
         return _fail(handler, 401, "LIVE_WEB_AUTH", "This browser has not joined the session (or its cookie expired); reload the page.")
+    if device["status"] != access.APPROVED:
+        refused = device["status"] == access.REFUSED
+        return _fail(handler, 403, "LIVE_WEB_REFUSED" if refused else "LIVE_WEB_WAITING",
+                     "The owner did not allow this device." if refused else
+                     "This device waits until the owner allows it on the computer that runs ChipLoom.")
     # `hello` hands a reloaded page its CSRF value back. It changes nothing and, being same-origin only
     # (no CORS), no other site can read the answer.
     if method != "hello" and not owner.session.web.csrf_ok(device, handler.headers.get(CSRF_HEADER)):
@@ -228,7 +255,7 @@ def _api(handler, owner, httpd, host: str, method: str) -> None:
     try:
         result: Any = WEB_API[method](Call(owner.session, owner, device, httpd.role), params)
     except Exception as exc:  # structured failure instead of a dropped connection
-        return handler.send_error_payload(exc, None, SECURITY_HEADERS)
+        return handler.send_error_payload(exc, None, SECURITY_HEADERS, clean=_without_folders)
     if isinstance(result, Binary):
         return handler.send_bytes(200, result.data, result.content_type, {**SECURITY_HEADERS, **result.headers})
     handler.send_json(200, {"ok": True, **result}, SECURITY_HEADERS)

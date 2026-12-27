@@ -650,12 +650,12 @@ class BrowserDialogTests(Workshop):
         self.assertEqual(dialog.devices_table.rowCount(), 2)
         dialog.close()
 
-    def test_the_lan_switch_calls_enable_lan_warns_and_is_remembered(self):
+    def test_the_lan_switch_calls_enable_lan_and_warns(self):
         window = self.window
         server = window.live.server
         lan = {"local": server.web_urls()["local"], "lan": ["http://192.168.1.20:5000/web/"], "lan_enabled": True}
         dialog = self.dialog()
-        warning = "Anyone on that network who knows the address can listen and edit, and the traffic is plain HTTP."
+        warning = "A device that opens the address waits until you allow it."
         with patch.object(server, "enable_lan", return_value=lan["lan"]) as enable, \
                 patch.object(server, "web_urls", return_value=lan), \
                 patch.object(server, "web_info", return_value={**lan, "warning": warning}):
@@ -664,14 +664,12 @@ class BrowserDialogTests(Workshop):
             self.assertTrue(dialog.warning.isVisibleTo(dialog))
             self.assertEqual(dialog.warning.text(), warning)
             self.assertEqual(dialog.url.text(), "http://192.168.1.20:5000/web/")   # the address to type on the tablet
-            self.assertIs(window.state.values["web_lan"], True)
         with patch.object(server, "enable_lan", return_value=[]) as enable, \
                 patch.object(server, "web_urls", return_value={**lan, "lan": [], "lan_enabled": False}), \
                 patch.object(server, "web_info", return_value={"note": "local only"}):
             dialog.lan.setChecked(False)
             enable.assert_called_once_with(False)
             self.assertFalse(dialog.warning.isVisibleTo(dialog))
-            self.assertIs(window.state.values["web_lan"], False)
         dialog.close()
 
     def test_a_lan_failure_is_shown_and_the_choice_reverts(self):
@@ -682,19 +680,55 @@ class BrowserDialogTests(Workshop):
                 dialog.lan.setChecked(True)
             self.assertFalse(dialog.lan.isChecked())
             self.assertIn("No private address", dialog.warning.text())
-            self.assertIs(window.state.values["web_lan"], False)
         dialog.close()
 
-    def test_the_lan_choice_is_applied_again_when_the_window_starts(self):
+    def test_a_network_device_is_shown_and_let_in_or_refused_by_the_owner(self):
+        window, web = self.window, self.window.live.session.web
+        dialog = self.dialog()
+        self.assertFalse(dialog.asking.isVisible())
+        token, device = web.join(listener="lan", agent="Tablet UA", address="192.168.1.34")
+        window.live.session.web_asked(device)
+        self.assertIn("192.168.1.34", window.statusBar().currentMessage())
+        self.assertTrue(dialog.asking.isVisible())
+        self.assertIn("192.168.1.34", dialog.question.text())
+        self.assertIn(device["number"], dialog.question.text())
+        self.assertEqual(window.web_status.text(), "Browsers: 0 · 1 asking to join")
+        self.assertEqual(dialog.devices_table.item(0, 3).text(), "asks to join")
+        self.assertFalse(dialog.allow_button.autoDefault() or dialog.refuse_button.autoDefault())
+        dialog.allow_button.click()
+        self.assertEqual(web.authenticate(token, "lan")["status"], "approved")
+        self.assertFalse(dialog.asking.isVisible())
+        self.assertEqual(window.web_status.text(), "Browsers: 1")
+        dialog.devices_table.selectRow(0)
+        self.assertEqual(dialog.change_button.text(), "Disconnect")
+        dialog.change_button.click()
+        self.assertEqual(web.authenticate(token, "lan")["status"], "refused")
+        self.assertFalse(window.web_status.isVisible())
+        self.assertEqual(dialog.change_button.text(), "Allow")          # a wrong click can be undone
+        dialog.change_button.click()
+        self.assertEqual(web.authenticate(token, "lan")["status"], "approved")
+        self.join()
+        dialog.tick()
+        dialog.devices_table.selectRow(1)
+        self.assertFalse(dialog.change_button.isVisible())               # this computer's browsers join by themselves
+        dialog.decide("d99", True)
+        self.assertIn("no longer asking", window.statusBar().currentMessage())
+        dialog.close()
+
+    def test_the_network_option_is_never_opened_again_without_the_owner(self):
         window = self.window
-        window.state.values["web_lan"] = True
+        with patch.object(LiveServer, "enable_lan", return_value=[]) as enable:
+            window.live_action.setChecked(False)
+            window.live_action.setChecked(True)
+            self.assertEqual([call.args for call in enable.call_args_list], [(False,)])
+        window.state.values["web_lan"] = True          # written by 0.9 and earlier
         window.state.save()
         window.close()
         with patch.object(LiveServer, "enable_lan", return_value=[]) as enable:
             self.window = base.TrackerWindow(self.path, self.directory / "state", restore=False)
             self.window.show()
             self.wait_until(lambda: self.window.live.server is not None and self.window.live.server.running)
-            enable.assert_called_with(True)
+            enable.assert_not_called()
 
     def test_the_menu_entry_opens_it_and_live_off_explains_why_it_cannot_open(self):
         window = self.window
@@ -714,7 +748,8 @@ class BrowserDialogTests(Workshop):
     def test_the_real_lan_warning_reads_plainly_and_is_translated(self):
         window = self.window
         server = window.live.server
-        text = "Anyone on that network who knows the address can listen and edit, and the traffic is plain HTTP. Turn it on only on a network you trust."
+        text = ("A device that opens the address waits until you allow it. The traffic is plain HTTP: someone on that network "
+                "could read it. Turn it on only on a network you trust.")
         lan = {"local": server.web_urls()["local"], "lan": ["http://192.168.1.20:5000/web/"], "lan_enabled": True}
         window.set_language("fr")
         dialog = self.dialog()

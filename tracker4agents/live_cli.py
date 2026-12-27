@@ -96,12 +96,19 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
                        help="Also print the address of the browser studio (/web/); no code is needed.")
     serve.add_argument("--lan", action="store_true",
                        help="Offer the browser studio to other devices on your private network (implies --web). "
-                            "Plain HTTP; only the studio is exposed, never the agent API.")
+                            "Each device waits until it is allowed with `live web --allow ID`. Plain HTTP; only the "
+                            "studio is exposed, never the agent API.")
     serve.add_argument("--lan-host", metavar="ADDRESS", help="Restrict --lan to one private IPv4 address of this computer.")
     serve.add_argument("--lan-port", type=int, default=0, help="Port for the LAN listener (default: any free port).")
     serve.add_argument("--no-web", action="store_true", help="Turn the browser studio off for this session.")
     web = command("web", "Print the address of the browser studio of the running session (no code needed).")
-    web.add_argument("--status", action="store_true", help="List the connected browsers instead of printing the address.")
+    decision = web.add_mutually_exclusive_group()
+    decision.add_argument("--status", action="store_true",
+                          help="List the browsers that joined or ask to, instead of printing the address.")
+    decision.add_argument("--allow", metavar="ID", help="Headless session: let in a waiting device of the local network, "
+                                                        "once its number matches the one it shows.")
+    decision.add_argument("--refuse", metavar="ID", help="Headless session: refuse a device of the local network, or "
+                                                         "disconnect it.")
     return live
 
 
@@ -135,8 +142,10 @@ def _web_announcement(server: LiveServer) -> dict:
     """The studio address(es) for the owner to open in a browser."""
     urls = server.web_urls()
     address = (urls["lan"] or [urls["local"]])[0]
-    return {**{key: value for key, value in server.web_info().items() if key != "devices"},
-            "message": f"Open {address} in a browser."}
+    message = f"Open {address} in a browser."
+    if urls["lan"]:
+        message += " The device then waits: `live web --status` shows its number, `live web --allow ID` lets it in."
+    return {**{key: value for key, value in server.web_info().items() if key != "devices"}, "message": message}
 
 
 def _serve(args: argparse.Namespace, stop: threading.Event | None, announce: Callable[[dict], None] | None) -> dict:
@@ -180,6 +189,8 @@ def run(args: argparse.Namespace, stop: threading.Event | None = None,
     if name == "web":
         if args.status:
             return client.call("web_status")
+        if args.allow or args.refuse:
+            return client.call("web_decide", id=args.allow or args.refuse, allow=bool(args.allow))
         info = client.call("web_status")
         if not info.get("enabled"):
             raise ValidationError("The browser studio is turned off on this session.", "LIVE_WEB_OFF")

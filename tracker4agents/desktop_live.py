@@ -5,7 +5,7 @@ pending proposals and takes (its COMMENTS column is `desktop_comments.CommentPan
 session call from the window and every call from the server's threads runs on the GUI thread
 (`GuiDispatcher`), so the document is only ever edited there.
 
-Relies on: window._audio_token, window._discard_or_save, window._loop_epoch, window._update_title,
+Relies on: window.browser_dialog, window._audio_token, window._discard_or_save, window._loop_epoch, window._update_title,
 window.agent_changed, window.agent_panel, window.audible, window.cache, window.comment_panel,
 window.current_order, window.document, window.is_playing, window.language, window.listen_to, window.live,
 window.live_status, window.meter, window.monitor_module, window.open_document, window.orders,
@@ -93,6 +93,7 @@ class LiveBridge(QObject):
         self._agent_name: str | None = None
         self._pending_open: dict | None = None   # an `open` request waiting for the owner's save/discard answer
         self._open_counter = 0
+        self._announced: set[str] = set()        # addresses of the devices whose request was already announced
         self.context_timer = QTimer(self)
         self.context_timer.setSingleShot(True)
         self.context_timer.setInterval(CONTEXT_DELAY_MS)
@@ -141,14 +142,9 @@ class LiveBridge(QObject):
                 self.server.start()
             except OSError as exc:
                 self.window.message("Live collaboration unavailable: {detail}", True, detail=exc)
-            else:
-                if self.window.state.values.get("web_lan") is True:   # the owner opened the studio to the network before
-                    try:
-                        self.server.enable_lan(True)
-                    except ValidationError as exc:
-                        self.window.state.values["web_lan"] = False
-                        self.window.message("The local network could not be opened: {detail}", True, detail=exc)
         elif self.server is not None:
+            self.server.enable_lan(False)   # the network option is never opened again without the owner
+            self._announced.clear()
             self.server.stop()
 
     def shutdown(self):
@@ -230,11 +226,24 @@ class LiveBridge(QObject):
             self.refresh_panel()
         elif kind == "reset":
             self.refresh_panel()
+        elif kind == "web":
+            self._web_event(payload["action"], payload["device"])
         elif kind == "comment":
             self.window.comment_panel.on_event(payload)
         elif kind == "request":
             self._saw_agent()
         self.update_status()
+
+    def _web_event(self, action: str, device: dict):
+        """A device of the local network asks to join (announced once per address), or was allowed or refused."""
+        if action == "asked" and device["address"] not in self._announced:
+            self._announced.add(device["address"])
+            self.window.message("A device ({address}) asks to join: Agent menu, Open in a browser…",
+                                address=device["address"])
+        elif action != "asked":
+            self._announced.discard(device["address"])
+        if self.window.browser_dialog is not None:
+            self.window.browser_dialog.update_devices()
 
     def _saw_agent(self, name: str | None = None):
         self._agent_seen = time.monotonic()
@@ -283,9 +292,11 @@ class LiveBridge(QObject):
         window.live_status.setText(window.t(text))
         extra = f"\n{self.server.url}" if running else ""
         window.live_status.setToolTip(tip + extra)
-        devices = len(self.session.web_devices()) if running and self.session is not None else 0
-        window.web_status.setVisible(devices > 0)
-        window.web_status.setText(window.t("Browsers: {count}", count=devices))
+        states = [item["status"] for item in self.session.web_devices()] if running and self.session is not None else []
+        devices, waiting = states.count("approved"), states.count("waiting")
+        window.web_status.setVisible(devices + waiting > 0)
+        window.web_status.setText(window.t("Browsers: {count}", count=devices)
+                                  + (" · " + window.t("{count} asking to join", count=waiting) if waiting else ""))
         window.web_status.setToolTip(window.t("Browsers connected to this song (Agent menu, Open in a browser…)"))
 
     # --- requests from the agent (all on the GUI thread) ---------------------------

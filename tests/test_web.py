@@ -9,8 +9,10 @@ import io
 import json
 import os
 import shutil
+import socket
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from http.cookies import SimpleCookie
@@ -926,8 +928,9 @@ class LanTests(Base):
         lan, local = Browser(self, lan_port), Browser(self, self.port)
         self.assertEqual(lan.api("status", {})[0], 401)                           # nothing works before joining
         status, body, response = lan.join()
-        self.assertEqual((status, body["device"]["listener"]), (200, "lan"))
+        self.assertEqual((status, body["device"]["listener"], body["device"]["status"]), (200, "lan", "waiting"))
         self.assertIn(f"chiploom_web_{lan_port}=", response.headers["Set-Cookie"])
+        self.session.web_decide(body["device"]["id"], True)
         self.assertEqual(lan.api("status", {})[0], 200)
         self.assertEqual(lan.api("patch", {"ops": [put(1, 0, "C-2 01 ...")], "base_revision": 0})[0], 200)
         self.assertEqual(self.session.changes()["entries"][-1]["author"], "human-web")
@@ -935,6 +938,99 @@ class LanTests(Base):
         local.cookie, local.csrf = f"chiploom_web_{self.port}={token}", lan.csrf
         self.assertEqual(local.api("status", {})[0], 401)                         # a LAN token is not a loopback token
         self.assertEqual(lan.join()[0], 200)
+
+    def lan_browser(self) -> Browser:
+        return Browser(self, int(self.server.enable_lan(True)[0].split(":")[2].split("/")[0]))
+
+    def test_a_network_device_gets_nothing_until_the_owner_allows_it(self):
+        events = []
+        self.session.add_listener(lambda kind, payload: events.append((kind, payload)) if kind == "web" else None)
+        lan = self.lan_browser()
+        device = lan.join()[1]["device"]
+        self.assertRegex(device["number"], r"^\d{4}$")
+        self.assertEqual([(kind, item["action"], item["device"]["number"]) for kind, item in events],
+                         [("web", "asked", device["number"])])
+        for method in gateway.WEB_API:
+            status, body, _ = lan.api(method, {})
+            self.assertEqual((status, body["code"]), (403, "LIVE_WEB_WAITING"), method)
+            self.assertNotIn("Pixel Rush", json.dumps(body))
+        self.assertEqual(self.session.revision, 0)
+        self.assertEqual(self.session.context()["web_devices"], 0)          # asking is not being connected
+        again = lan.join(cookie=lan.cookie)[1]["device"]                     # what the waiting page does every 2 s
+        self.assertEqual((again["id"], again["number"], again["status"]), (device["id"], device["number"], "waiting"))
+        self.session.web_decide(device["id"], True)
+        self.assertEqual(lan.join(cookie=lan.cookie)[1]["device"]["status"], "approved")
+        self.assertEqual(lan.api("status", {})[0], 200)
+        self.assertEqual(self.session.context()["web_devices"], 1)
+        self.session.web_decide(device["id"], False)                         # disconnected at the next request
+        status, body, _ = lan.api("patch", {"ops": [put(1, 0, "C-2 01 ...")], "base_revision": 0})
+        self.assertEqual((status, body["code"]), (403, "LIVE_WEB_REFUSED"))
+        self.assertEqual(self.session.revision, 0)
+        self.assertEqual(lan.join()[1]["device"]["status"], "refused")       # dropping the cookie does not help
+        self.assertEqual(lan.api("status", {})[1]["code"], "LIVE_WEB_REFUSED")
+
+    def test_browsers_never_read_the_address_or_number_of_another_device(self):
+        lan, local = self.lan_browser(), Browser(self, self.port)
+        lan.join()
+        local.join()
+        devices = local.api("devices", {})[1]["devices"]
+        self.assertEqual([item["listener"] for item in devices], ["loopback"])
+        self.assertFalse({"address", "number"} & set(devices[0]))
+
+    def test_only_a_headless_session_takes_the_decision_from_the_command_line(self):
+        device = self.lan_browser().join()[1]["device"]
+        client = LiveClient(self.server.url, self.server.token)
+        self.assertEqual(client.call("web_status")["devices"][0]["number"], device["number"])
+        self.server.kind = "desktop"
+        with self.assertRaises(ValidationError) as caught:
+            client.call("web_decide", id=device["id"], allow=True)
+        self.assertEqual(caught.exception.code, "LIVE_WEB_OWNER")
+        self.server.kind = "headless"
+        self.assertEqual(client.call("web_decide", id=device["id"], allow=True)["device"]["status"], "approved")
+        with self.assertRaises(ValidationError) as caught:
+            client.call("web_decide", id="d99", allow=True)
+        self.assertEqual(caught.exception.code, "LIVE_WEB_DEVICE")
+        local = Browser(self, self.port).join()[1]["device"]
+        with self.assertRaises(ValidationError):
+            self.session.web_decide(local["id"], False)
+
+    def test_one_address_cannot_hold_every_connection(self):
+        lan = self.lan_browser()
+        idle = []
+        self.addCleanup(lambda: [item.close() for item in idle])
+        with mock.patch.object(live, "LAN_CONNECTIONS_EACH", 3):
+            for _ in range(3):
+                idle.append(socket.create_connection(("127.0.0.1", lan.port), timeout=10))
+            deadline = time.monotonic() + 10
+            httpd = self.server._lan[0][0]
+            while httpd._open.get("127.0.0.1", 0) < 3 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            with self.assertRaises(OSError):
+                lan.request("GET", "/web/")
+            self.assertEqual(Browser(self, self.port).request("GET", "/web/")[0], 200)     # this computer is not limited
+            for item in idle:
+                item.close()
+            while httpd._open and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(httpd._open, {})
+            self.assertEqual(lan.request("GET", "/web/")[0], 200)
+
+    def test_the_page_never_learns_a_folder(self):
+        browser = Browser(self, self.port)
+        browser.join()
+        take = self.dir / "a take.project.json"
+        shutil.copyfile(EXAMPLE, take)
+        self.session.add_take(take)
+        self.session.update_context(pending_request={"request_id": "o1", "kind": "open", "path": str(take), "take": None,
+                                                     "waiting_for": "the owner's save or discard answer"})
+        status = browser.api("status", {})[1]
+        self.assertEqual(status["pending_request"]["file"], "a take.project.json")
+        take.unlink()
+        code, failed, _ = browser.api("render", {"take": "t1"})      # the file is gone: the error names it
+        self.assertGreaterEqual(code, 400)
+        self.assertIn("a take.project.json", failed["message"])
+        for text in (json.dumps(status), json.dumps(failed)):
+            self.assertNotIn(self.dir.name, text)
 
     def test_turning_the_lan_off_closes_the_listener_and_its_devices(self):
         url = self.server.enable_lan(True)[0]
@@ -1529,9 +1625,34 @@ class SessionApiTests(Base):
     def test_web_devices_have_the_documented_fields(self):
         self.session.web.join(listener="loopback", agent="UA", name="Tablet")
         (device,) = self.session.web_devices()
-        self.assertEqual(set(device), {"id", "name", "agent", "listener", "joined_at", "last_seen", "expires_at"})
+        self.assertEqual(set(device), {"id", "name", "agent", "listener", "address", "status", "number", "joined_at",
+                                       "last_seen", "expires_at"})
+        self.assertEqual((device["status"], device["number"]), ("approved", None))   # this computer never waits
         self.assertTrue(device["joined_at"].endswith("Z"))
         self.assertFalse(hasattr(self.session, "create_pairing") or hasattr(self.session, "revoke_web"))
+
+    def test_asking_is_bounded_and_never_pushes_out_an_allowed_device(self):
+        clock = Clock()
+        web = WebAccess(clock=clock)
+        ask = lambda address: web.join(listener="lan", address=address)  # noqa: E731
+        token, allowed = ask("192.168.1.10")
+        web.decide(allowed["id"], True)
+        for _ in range(30):
+            ask("192.168.1.66")                                  # one address: one request at a time
+        self.assertEqual([item["status"] for item in web.devices()], ["approved", "waiting"])
+        for last in range(4):
+            ask(f"192.168.1.{100 + last}")
+        with self.assertRaises(ValidationError) as caught:
+            ask("192.168.1.200")
+        self.assertEqual(caught.exception.code, "LIVE_WEB_FULL")
+        self.assertEqual(len({item["number"] for item in web.devices() if item["status"] == "waiting"}), 5)
+        for last in range(30):                                   # nor does a crowd of refused ones
+            device = web.join(listener="lan", address=f"192.168.2.{last}")[1] if last else web.devices()[-1]
+            web.decide(device["id"], False)
+        self.assertEqual(web.authenticate(token, "lan")["status"], "approved")
+        clock.advance(61)                                        # pages that stopped asking are forgotten
+        self.assertNotIn("waiting", [item["status"] for item in web.devices()])
+        self.assertEqual(ask("192.168.1.200")[1]["status"], "waiting")
 
     def test_web_edits_count_as_the_owner_in_the_journal_summary(self):
         self.session.apply_patch([put(1, 0, "C-2 01 ...")], author="human-web")

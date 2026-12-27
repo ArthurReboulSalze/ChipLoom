@@ -247,13 +247,13 @@ The lower row starts at the base octave (**Octave**, 1 to 3, 2 by default: `Z` p
 
 ### Open in a browser
 
-**Agent → Open in a browser…** opens a dialog for the [browser studio](#browser-studio), the web page that joins the same live session so that a tablet or a second screen can listen and edit with you. No code is needed: opening the address is enough. Live collaboration must be on (Agent menu); if it is off, the dialog says so and its controls are disabled. The dialog is not modal: you can keep it open while you work.
+**Agent → Open in a browser…** opens a dialog for the [browser studio](#browser-studio), the web page that joins the same live session so that a tablet or a second screen can listen and edit with you. No code is needed: on this computer, opening the address is enough; another device waits for your permission. Live collaboration must be on (Agent menu); if it is off, the dialog says so and its controls are disabled. The dialog is not modal: you can keep it open while you work.
 
 1. **Address.** The address to open in the browser, with **Copy** and **Open** (which opens it in this computer's default browser). Without the network option this is the local address of this computer (`http://127.0.0.1:<port>/web/`); with it, the first local-network address.
-2. **Allow devices on my local network.** Off by default: only this computer can reach the studio. Check it to open the studio, and only the studio, to the private network addresses of this computer so that a tablet can connect. This uses plain HTTP, and the dialog shows a warning: anyone on that network who knows the address can listen and edit, so turn it on only on a network you trust. If no private address is available or the port is taken, the option unchecks itself and says why. The window remembers your choice and applies it again the next time live collaboration starts.
-3. **Connected browsers.** A table with each browser's name, its user agent, whether it connects from this computer or the local network, and when it was last seen.
+2. **Allow devices on my local network.** Off by default: only this computer can reach the studio. Check it to open the studio, and only the studio, to the private network addresses of this computer so that a tablet can connect. A device that opens the address sees nothing of the song yet: it shows a four-digit number and waits, and the dialog asks you to **Allow** or **Refuse** it. Allow it only if both numbers match. This uses plain HTTP, and the dialog shows a warning: someone on that network could read the traffic, so turn it on only on a network you trust. If no private address is available or the port is taken, the option unchecks itself and says why. It is off again each time the window starts or live collaboration is turned off.
+3. **Connected browsers.** A table with each browser's name, its user agent, whether it connects from this computer or the local network (with its address), its status and when it was last seen. Select a device of the network to **Disconnect** it, or to **Allow** one you had refused.
 
-While at least one browser is connected, the status bar shows **Browsers: N**. An edit made in the browser appears in the window as it happens, with the changed cells flashing, and the status line names its origin: *Edit from a browser (human-web): …*. Stopping live collaboration or closing the window forgets every connected browser. The command-line way to get the address, and the security notes, are in [Browser studio](#browser-studio).
+While at least one browser is connected, the status bar shows **Browsers: N**, and how many devices ask to join. An edit made in the browser appears in the window as it happens, with the changed cells flashing, and the status line names its origin: *Edit from a browser (human-web): …*. Stopping live collaboration or closing the window forgets every connected browser. The command-line way to get the address, and the security notes, are in [Browser studio](#browser-studio).
 
 ### More channels and XM in the window
 
@@ -296,7 +296,7 @@ Then open [Pixel Rush](http://127.0.0.1:8765/pixel_rush/preview.html) or [First 
 
 ## Browser studio
 
-The browser studio is a local web page that joins the same live session as the window, so a tablet or a second screen can listen to the song and edit it with you. Unlike the preview pages, it edits the open song. It is new in 0.8. There is nothing to pair and no code to type: you open the address and the studio appears.
+The browser studio is a local web page that joins the same live session as the window, so a tablet or a second screen can listen to the song and edit it with you. Unlike the preview pages, it edits the open song. It is new in 0.8. There is no code to type: on this computer you open the address and the studio appears; another device waits until you allow it.
 
 **What it offers.** The page has a **Score** tab with the order list, a pattern selector, the pattern grid, a **Select block** mode and a cell editor, and an **Agent** tab with the agent's proposals (accept or reject), recent changes and takes. A player bar at the bottom listens from a row or an order for a chosen length and can mute channels. When a window is attached to the session, a **Sound** switch chooses between **This device** (the page plays an excerpt rendered by the session) and **Computer** (the ChipLoom window plays). The page has its own theme and EN/FR language controls. If the connection drops (for example because the session was stopped), it says so and offers **Try again**.
 
@@ -305,7 +305,7 @@ The browser studio is a local web page that joins the same live session as the w
 **Getting the address.** The agent's token never reaches the browser. When the page opens, it joins the session by itself and the server gives that browser its own token in a cookie; there is nothing for you to type. There are three ways to find the address:
 
 - in the window, **Agent → Open in a browser…** (see above);
-- from a terminal, `chiploom live web` prints the studio address (the local-network one first when that option is on); `chiploom live web --status` lists the connected browsers;
+- from a terminal, `chiploom live web` prints the studio address (the local-network one first when that option is on); `chiploom live web --status` lists the connected browsers and those that ask to join;
 - with a headless session, `chiploom live serve SONG.json --web` also prints the address when it starts.
 
 Browser edits are journaled under the author `human-web`. Like the agent's edits they carry the revision the page last read, so they conflict with newer agent or window edits in the same way (your window edits still win over the agent's).
@@ -316,12 +316,14 @@ Browser edits are journaled under the author `human-web`. Like the agent's edits
 chiploom live serve exports/song/project.json --web --lan
 ```
 
-`--lan` implies `--web`; `--lan-host ADDRESS` restricts it to one private IPv4 address of this computer and `--lan-port` picks the port. In the window, use **Allow devices on my local network** in the **Open in a browser** dialog. `--no-web` turns the studio off for a session.
+`--lan` implies `--web`; `--lan-host ADDRESS` restricts it to one private IPv4 address of this computer and `--lan-port` picks the port. The tablet then shows a number and waits. `chiploom live web --status` lists it with the same number, and `chiploom live web --allow ID` lets it in (`--refuse ID` refuses or disconnects it). In the window, use **Allow devices on my local network** in the **Open in a browser** dialog. `--no-web` turns the studio off for a session.
 
 **Security notes.**
 
 - Everything is local. The agent API stays on loopback; the LAN listener serves **only** the studio, never the agent API, and only to clients on private network ranges (10.x, 172.16-31.x, 192.168.x, link-local and unique-local addresses).
-- There is no code or password. On the local network, anyone who knows the address can open the studio, listen and edit, and the traffic is **plain HTTP**. Turn the network option on only on a network you trust.
+- There is no code or password. A device of the local network can do and read nothing until you allow it, and you can disconnect it at any time. An address you refused stays refused until the network option is turned off (12 hours at most), at most five devices ask at once, and one that stops asking is forgotten after a minute. The traffic is **plain HTTP**: someone on that network could read it or reuse a device's access, so turn the option on only on a network you trust.
+- On this computer nothing is asked: any program running under your account can open the studio, as it can already open your files.
+- The page never receives a folder of your computer: file names only, in errors too.
 - A joined browser holds its own token in an HttpOnly, SameSite=Strict cookie, plus a per-device request-forgery secret, both handed out automatically to a page of the studio itself. The token expires after 12 hours (the page then joins again by itself) and is stored only as a hash. At most twenty browsers are kept; the oldest makes room. Everything is kept in memory: stopping the session forgets every browser.
 - Requests must come from the studio's own origin and host name; no cross-origin access is allowed, so another website open in the same browser cannot join or edit. The pages carry a strict content security policy.
 - The studio's API is deliberately small: grid edits, proposals, takes, comments, selection, play/stop and short renders. It cannot save, read or open files, or touch sample banks.

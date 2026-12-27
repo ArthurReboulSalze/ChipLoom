@@ -47,6 +47,8 @@
       "connect.tagline": "Compose with your agent from this browser",
       "connect.connecting": "Connecting…",
       "connect.lost": "Connection lost. The session may have been stopped: check that ChipLoom is still running, then try again.",
+      "connect.waiting": "Waiting for permission. On the computer that runs ChipLoom, allow this device if it shows the same number:",
+      "connect.refused": "This device was refused on the computer that runs ChipLoom.",
       "aria.theme": "Change colour theme", "aria.lang": "Change language",
       "aria.grid": "Pattern grid", "aria.close": "Close the editor", "aria.channels": "Channels you hear",
       "theme.auto": "Auto", "theme.dark": "Midnight", "theme.light": "Light",
@@ -107,12 +109,15 @@
       "err.LIVE_WEB_AUTH": "This browser could not join the session.", "err.LIVE_BUSY": "A section is still rendering; try again in a moment.",
       "err.LIVE_NO_WINDOW": "No ChipLoom window is open, so the computer cannot play.",
       "err.LIVE_RENDER_UNAVAILABLE": "Listening here needs libxmp or FFmpeg on the computer that runs ChipLoom.",
+      "err.LIVE_WEB_FULL": "Several devices are already asking to join; try again in a minute.",
       "err.LIVE_CSRF": "The page is out of date; reload it.", "toast.accepted": "Proposal accepted", "toast.rejected": "Proposal rejected",
     },
     fr: {
       "connect.tagline": "Compose avec ton agent depuis ce navigateur",
       "connect.connecting": "Connexion…",
       "connect.lost": "Connexion perdue. La session a peut-être été arrêtée : vérifie que ChipLoom tourne toujours, puis réessaie.",
+      "connect.waiting": "En attente d'autorisation. Sur l'ordinateur qui fait tourner ChipLoom, autorise cet appareil s'il affiche le même numéro :",
+      "connect.refused": "Cet appareil a été refusé sur l'ordinateur qui fait tourner ChipLoom.",
       "aria.theme": "Changer le thème de couleurs", "aria.lang": "Changer de langue",
       "aria.grid": "Grille du pattern", "aria.close": "Fermer l'éditeur", "aria.channels": "Canaux écoutés",
       "theme.auto": "Auto", "theme.dark": "Minuit", "theme.light": "Clair",
@@ -173,6 +178,7 @@
       "err.LIVE_WEB_AUTH": "Ce navigateur n'a pas pu rejoindre la session.", "err.LIVE_BUSY": "Un extrait est encore en calcul ; réessaie dans un instant.",
       "err.LIVE_NO_WINDOW": "Aucune fenêtre ChipLoom n'est ouverte : l'ordinateur ne peut pas jouer.",
       "err.LIVE_RENDER_UNAVAILABLE": "L'écoute ici demande libxmp ou FFmpeg sur l'ordinateur qui fait tourner ChipLoom.",
+      "err.LIVE_WEB_FULL": "Plusieurs appareils demandent déjà à rejoindre ; réessaie dans une minute.",
       "err.LIVE_CSRF": "La page n'est plus à jour ; recharge-la.", "toast.accepted": "Proposition acceptée", "toast.rejected": "Proposition refusée",
     },
   };
@@ -200,7 +206,7 @@
     proposals: [], takes: [], activity: [], preview: null,
     profile: null, channels: 4, rows: 64, gridKey: null,
     audible: [], seconds: 20, speaker: "browser", renderSeq: 0, objectUrl: null,
-    joining: null, connect: null, failures: 0, ticks: 0, timer: null, running: false, busy: false, tab: "score", flashTimers: new Map(),
+    joining: null, connect: null, waiting: null, failures: 0, ticks: 0, timer: null, running: false, busy: false, tab: "score", flashTimers: new Map(),
   };
 
   const t = (key, vars) => {
@@ -245,13 +251,20 @@
     return S.joining;
   }
   // A call refused for lack of a cookie (expired, or the session restarted) joins again and is repeated once.
+  // A device of the network that is no longer allowed goes back to the connection screen.
   async function api(method, params, extra) {
+    const call = () => post("/web/api/" + method, params, extra);
     try {
-      return await post("/web/api/" + method, params, extra);
+      try {
+        return await call();
+      } catch (e) {
+        if (e.code !== "LIVE_WEB_AUTH") throw e;
+        await join();
+        return await call();
+      }
     } catch (e) {
-      if (e.code !== "LIVE_WEB_AUTH") throw e;
-      await join();
-      return post("/web/api/" + method, params, extra);
+      if ((e.code === "LIVE_WEB_WAITING" || e.code === "LIVE_WEB_REFUSED") && !$("#studio").hidden) connect();
+      throw e;
     }
   }
 
@@ -310,9 +323,12 @@
   function renderConnect() {
     const c = S.connect;
     if (!c) return;
-    $("#connect-spinner").hidden = c.kind !== "connecting";
-    $("#connect-text").textContent = c.kind === "connecting" ? t("connect.connecting") : "";
-    $("#connect-text").hidden = c.kind !== "connecting";
+    const busy = c.kind === "connecting" || c.kind === "waiting";
+    $("#connect-spinner").hidden = !busy;
+    $("#connect-text").textContent = busy ? t("connect." + c.kind) : "";
+    $("#connect-text").hidden = !busy;
+    $("#connect-number").textContent = c.kind === "waiting" ? c.message : "";
+    $("#connect-number").hidden = c.kind !== "waiting";
     $("#connect-error").textContent = c.kind === "error" ? (c.key ? t(c.key) : c.message) : "";
     $("#connect-retry").hidden = c.kind !== "error";
   }
@@ -324,12 +340,21 @@
     renderConnect();
     if (kind === "error") setTimeout(() => $("#connect-retry").focus(), 30);
   }
+  const WAIT_MS = 2000;
   const connectionLost = () => showConnect("error", { key: "connect.lost" });
 
+  // This computer is let in at once; a device of the network shows its number and asks again until it is answered.
   async function connect() {
-    showConnect("connecting");
+    clearTimeout(S.waiting);
+    if (!S.connect || S.connect.kind !== "waiting") showConnect("connecting");
     try {
-      await join();
+      const { device } = await join();
+      if (device.status === "waiting") {
+        if (S.connect.kind !== "waiting" || S.connect.message !== device.number) showConnect("waiting", { message: device.number });
+        S.waiting = setTimeout(connect, WAIT_MS);
+        return;
+      }
+      if (device.status === "refused") return showConnect("error", { key: "connect.refused" });
       await enterStudio();
     } catch (e) {
       showConnect("error", e.code === "NETWORK" ? { key: "err.NETWORK" } : { message: errText(e) });
@@ -342,7 +367,7 @@
     const hello = await api("hello");
     S.csrf = hello.csrf; S.status = hello;
     S.seconds = Math.min(S.seconds, hello.render.max_seconds);
-    $("#connect").hidden = true; $("#studio").hidden = false;
+    $("#connect").hidden = true; $("#studio").hidden = false; S.connect = null;
     buildStatic();
     renderHeader(); renderPlayer(); renderEditor(true); renderGridLoading();
     try {
