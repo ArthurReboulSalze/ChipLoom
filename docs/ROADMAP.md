@@ -81,6 +81,16 @@ the owner listen and choose. It never composes on its own, and the core never de
   writer (see `training/README.md`). On the 49 readable reference modules: 1,446 tokens per second on an RTX
   3090, loss on held-out songs 0.338 for the base alone, 0.217 adapted, 0.702 for the small model trained from
   nothing. A real run waits for the corpus: the dataset is far too small to learn a style.
+- **Song plan: first step done (29 December 2026).** A first long run on 2,284 of the owner's songs (10,150 of
+  14,573 steps so far; loss on held-out songs from 0.354 to 0.156) writes phrases in key with tracker gestures,
+  but its songs loop or wander: for each window the model only sees the window before. Measured on 659 of the
+  owner's modules, a channel that plays repeats a phrase it has already played in 65% of its patterns, brings a
+  new one in 20% and derives one from an earlier phrase in 15%; new material comes mostly early in the song.
+  `plans.py` reads that construction as a plan (the phrase of each channel at each order), and among 380
+  four-channel songs no two plans are alike over their first six orders. `write.py --plans` draws one plan per
+  song and follows it: the program lays what comes back, the model writes what is new. To be judged by ear.
+  A second step, only if the first one helps and the owner agrees (about 20 hours of training): put the place in
+  the song and the plan in the training text, and let the model learn to write plans itself.
 - **Step 3, use.** "Propose four basses for these rows" from a window of a project: every phrase passes
   `lint` and an originality check against the corpus, then arrives as a proposal in the Agent tab.
 - **Step 4, judgment.** Blind listening: the agent alone against the agent with the model.

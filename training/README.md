@@ -19,7 +19,9 @@ The scripts read the model from its folder, do not contact the Hub while they wo
 kernels off (`HF_HUB_OFFLINE`, `USE_HUB_KERNELS`; set either yourself to override). On a 24 GB card gradient
 checkpointing must stay on for batches of 4,096 tokens and more; without it the run stops with a clear message
 instead of crawling (the scripts cap their video memory to what is free). The model needs about 14 GiB, but PyTorch
-keeps everything it touched: `--memory 15` holds a run to 15 GiB, so the machine stays usable meanwhile.
+keeps everything it touched: `--memory 15` holds a run to 15 GiB, so the machine stays usable meanwhile. A cap that is
+too low stops the run on its largest batch (the state is saved): the largest batches of a 74,000-example dataset needed
+14.9 GiB, so that run stopped under `--memory 15` and went on under `--memory 18`.
 
 ## Use
 
@@ -33,6 +35,12 @@ keeps everything it touched: `--memory 15` holds a run to 15 GiB, so the machine
    training never saw.
 5. `training/sample.py` asks a model to write one channel of held-out windows and checks the format of its answers.
 6. `training/write.py` lets a model write a short song from nothing into a validated project.
+7. `training/plan_reserve.py MODULES --output PLANS.jsonl` reads the plan of each of your modules: which phrase every
+   channel plays at every order, as numbers (`tracker4agents/plans.py`). `write.py --plans PLANS.jsonl` then draws one
+   plan per song and follows it: the program lays the silences, copies the phrases that come back and transposes the
+   moved ones, and the model writes only the phrases that are new. The songs are built like real ones, each on
+   another plan. The reserve holds no note and no file name, but each line describes one of your songs: keep it on your
+   machine, like the dataset. Needs no retraining; `summary.json` says how far the written song follows its plan.
 
 ## Several nights
 
