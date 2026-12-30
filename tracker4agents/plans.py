@@ -11,11 +11,13 @@ comes from:
 - `like`: a variation, sharing at least `LIKE` of its notes (same row, same pitch) with an earlier phrase;
 - `rhythm`: at least `RHYTHM` of the rows of an earlier phrase, with other notes.
 
-The thresholds are choices, not measurements. A plan holds numbers only: no note, no file name, no sample name. It
-still describes one song, so a reserve of plans read from modules stays with those modules.
+The thresholds are choices, not measurements. Each phrase also keeps how many notes it starts in every bar of `BAR`
+rows (`notes`): how busy it is, not what it plays. A plan holds numbers only: no note, no file name, no sample
+name. It still describes one song, so a reserve of plans read from modules stays with those modules.
 
 `text` shows a plan as a grid, `followed` compares the plan of a written song with the plan it was asked to follow,
 `assign` gives the rows of a plan to the channels of a layout and `columns` turns the grid into patterns and orders.
+`notes_in` gives the notes a phrase starts in a span of rows and `energy` the notes started at each order.
 `reserve` reads the plans of modules the owner supplies into one file, a plan per line, for a writer to draw from.
 Standard library only.
 """
@@ -36,6 +38,7 @@ SCHEMA = "chiploom.plan.v1"
 LIKE = 0.5           # share of (row, pitch) in common that makes a phrase a variation of another
 RHYTHM = 0.8         # share of rows in common that makes it the same rhythm
 MOVED_NOTES = 3      # under this many notes, a transposed copy says nothing
+BAR = 16             # rows of a bar: a phrase keeps the notes it starts in each of them
 KINDS = ("new", "moved", "like", "rhythm")
 # What a channel mostly plays, from the steadiest family to the one that changes most.
 FAMILIES = (frozenset(usage.PERCUSSION), frozenset({"bass"}), frozenset({"chord", "pad", "texture"}),
@@ -71,9 +74,9 @@ def origin(phrase: tuple, earlier: list[tuple]) -> dict:
 
 def plan(source: Song) -> dict:
     """The plan of the song: `grid[channel][order]` is 0 or a phrase number, `phrases[channel][number - 1]` says
-    where that phrase comes from (`origin`), `patterns` numbers the patterns of the order list in order of first
-    appearance, `roles` gives what each channel mostly plays (None for a channel that never plays) and `rows` the
-    usual number of rows of a pattern."""
+    where that phrase comes from (`origin`) and how many notes it starts in each bar (`notes`), `patterns` numbers
+    the patterns of the order list in order of first appearance, `roles` gives what each channel mostly plays (None
+    for a channel that never plays) and `rows` the usual number of rows of a pattern."""
     count = source.channels
     known: list[list[tuple]] = [[] for _ in range(count)]
     origins: list[list[dict]] = [[] for _ in range(count)]
@@ -88,7 +91,10 @@ def plan(source: Song) -> dict:
             elif phrase in known[channel]:
                 grid[channel].append(known[channel].index(phrase) + 1)
             else:
-                origins[channel].append(origin(phrase, known[channel]))
+                bars = [0] * max(-(-section.pattern_rows // BAR), max(row for row, _ in phrase) // BAR + 1)
+                for row, _ in phrase:
+                    bars[row // BAR] += 1
+                origins[channel].append(origin(phrase, known[channel]) | {"notes": bars})
                 known[channel].append(phrase)
                 grid[channel].append(len(known[channel]))
     numbers: dict[int, int] = {}
@@ -114,6 +120,21 @@ def counts(value: dict) -> dict:
                 seen.add(number)
                 result[origins[number - 1]["kind"]] += 1
     return {key: result[key] for key in ("rest", "again") + KINDS}
+
+
+def notes_in(phrase: dict, first: int, last: int) -> int | None:
+    """The notes a phrase of a plan starts in the bars that begin in rows `first` to `last`; None for a plan read
+    before phrases kept their notes."""
+    bars = phrase.get("notes")
+    if bars is None:
+        return None
+    return sum(count for bar, count in enumerate(bars) if first <= bar * BAR <= last)
+
+
+def energy(value: dict) -> list[int]:
+    """The notes all channels start at each order: where the song is thin and where it is full."""
+    return [sum(sum(origins[number - 1].get("notes", ())) for number, origins in zip(column, value["phrases"]) if number)
+            for column in zip(*value["grid"])]
 
 
 def text(value: dict) -> str:

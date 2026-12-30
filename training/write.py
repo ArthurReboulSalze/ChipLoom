@@ -15,10 +15,14 @@ Without a plan the song is `--patterns` patterns written one after the other. Wi
 the length asked (`--plan` names one): which phrase each channel plays at each order (`tracker4agents/plans.py`).
 The program does what needs no model: a silent channel stays empty, a phrase that comes back is copied, a phrase
 moved up or down is transposed, and two orders that play the same phrases are one pattern. The model writes the
-phrases that are new, knowing the channels already laid, and an answer that plays a phrase the channel already has
-is passed over when another one is valid. For a variation of an earlier phrase the model is shown the window of
-that phrase as the window before, and asked for something else than the phrase itself: a trial, the model was not
-trained for it. `summary.json` then holds the plan and how far the written song follows it (`plans.followed`).
+phrases that are new, knowing the channels already laid. Six answers are drawn; one that plays a phrase the channel
+already has is passed over, and among the others the one kept starts the number of notes closest to what the plan
+asks for that phrase in those rows, so the song is thin and full where the real one is (a phrase the plan leaves
+without a note in a window stays silent there). When every answer plays a known phrase, six more are drawn with the
+channel silent in the window before, so there is nothing to play again; when the closest answer is far from the
+notes asked, six more are drawn and the closest of all is kept. For a variation of an earlier phrase the model is
+shown the window of that phrase as the window before: a trial, the model was not trained for it. `summary.json`
+then holds the plan, how far the written song follows it (`plan.followed`) and the notes asked and written.
 
 The instruments are the entries of a palette of a ChipLoom bank (`--bank`, default: a starter bank built in the
 output folder; `--palette`): one per role, tuned by measurement, so the heard pitches of the text land on the
@@ -49,6 +53,8 @@ from tracker4agents.sample_library import SampleLibrary  # noqa: E402
 
 
 COPY_NOTES, COPY_KINDS = 8, 3   # a shorter or plainer block (a kick on every beat) is commonplace, not copied
+DRAWS, ROUNDS = 6, 2            # along a plan: answers drawn at once, and how many times at most
+FAR = 2                         # an answer with over twice the notes asked, or under half, is far from them
 
 
 def melody(lines: str, first: int) -> str | None:
@@ -103,19 +109,43 @@ def played(lines: str) -> tuple:
     return tuple(result)
 
 
-def first_new(candidates: list[str], header: str, first: int, last: int, known: set[tuple]) -> tuple[str, int, bool]:
-    """(the first valid answer with a note start that plays none of `known`, how many answers were refused as
-    invalid, whether a known phrase was kept for want of a new one). An empty text when no answer is valid."""
-    refused, copy = 0, ""
+def sort_answers(candidates: list[str], header: str, first: int, last: int,
+                 known: set[tuple]) -> tuple[list[str], list[str], int]:
+    """(the valid answers with a note start that play none of `known`, those that play one of them, how many
+    answers were refused as invalid)."""
+    new, old, refused = [], [], 0
     for candidate in candidates:
         result = check(header, candidate, first, last)
         if not (result["parses"] and result["rows"] and result["instruments"] and result["notes"]):
             refused += 1
-        elif played(candidate) not in known:
-            return candidate, refused, False
-        elif not copy:
-            copy = candidate
-    return copy, refused, bool(copy)
+        else:
+            (old if played(candidate) in known else new).append(candidate)
+    return new, old, refused
+
+
+def closest(answers: list[str], notes: int | None) -> str:
+    """The answer that starts the number of notes closest to `notes`, the first drawn among equals; the first
+    answer when no number is asked, an empty text when there is no answer."""
+    if not answers or notes is None:
+        return answers[0] if answers else ""
+    return min(answers, key=lambda answer: abs(len(played(answer)) - notes))
+
+
+def far(written: int, notes: int | None) -> bool:
+    """Whether `written` notes are far from the `notes` asked: over `FAR` times as many, or under one in `FAR`."""
+    return notes is not None and not notes <= written * FAR <= notes * FAR * FAR
+
+
+def without(window: str, channel: int) -> str:
+    """The text of a window with the channel silent: its header alone, without instruments or lines."""
+    mine, result, skip = f"ch{channel + 1}:", [], False
+    for line in window.splitlines():
+        if HEADER.match(line):
+            skip = line.startswith(mine)
+            result.append(mine if skip else line)
+        elif not skip:
+            result.append(line)
+    return "".join(line + "\n" for line in result)
 
 
 def moved(lines: str, semitones: int) -> str:
@@ -227,7 +257,8 @@ def main() -> int:
 
     known_blocks = training_blocks(args.dataset) if args.dataset else None
     counts = {"channel_windows": 0, "written_by_the_model": 0, "copied": 0, "moved": 0, "silent": 0,
-              "invalid_answers": 0, "left_empty": 0, "known_phrases_kept": 0,
+              "invalid_answers": 0, "left_empty": 0, "known_phrases_kept": 0, "asked_without_the_channel_before": 0,
+              "notes_asked": 0, "notes_written": 0, "far_from_the_notes_asked": 0,
               "compared_channels": 0, "copies_of_training_channels": 0, "new_tokens": 0}
     changes: dict[str, int] = {}
     started = time.perf_counter()
@@ -236,27 +267,42 @@ def main() -> int:
     answers: dict[tuple[int, int], list[str]] = {}      # (channel, phrase number) -> its lines per window
     home: dict[tuple[int, int], int] = {}               # (channel, phrase number) -> the pattern it was written in
 
-    def ask(prompt: str, header: str, first: int, last: int, known: set[tuple] | None) -> str:
-        """The lines the model writes under `header`. With `known`, two rounds of answers at most, and an answer
-        that plays a phrase of `known` is only kept when no other is valid."""
-        answer = ""
-        for _ in range(1 if known is None else 2):
-            drawn, written = writer.generate(prompt + header + "\n", 3, 16 * (last - first + 1),
-                                             args.temperature, args.top_p)
-            counts["new_tokens"] += written
-            drawn = [written_block(text) for text in drawn]
-            if known is None:
-                answer, refused = first_valid(drawn, header, first, last)
-                copy = False
-            else:
-                found, refused, copy = first_new(drawn, header, first, last, known)
-                answer = found if found and (not copy or not answer) else answer
+    def draw(prompt: str, count: int, first: int, last: int) -> list[str]:
+        drawn, written = writer.generate(prompt, count, 16 * (last - first + 1), args.temperature, args.top_p)
+        counts["new_tokens"] += written
+        return [written_block(text) for text in drawn]
+
+    def ask(prompt: str, header: str, first: int, last: int, known: set[tuple] | None = None,
+            notes: int | None = None, alone: str | None = None) -> str:
+        """The lines the model writes under `header`. Without a plan (`known` is None), the first valid answer of
+        three. Along a plan, `DRAWS` answers a round: the one kept plays no phrase of `known` and starts the number
+        of notes closest to `notes`. A second round is drawn when every answer played a known phrase, then from
+        `alone` (the prompt where the channel is silent in the window before), or when the closest answer is far
+        from `notes`. A known phrase is only kept when no answer of any round is new."""
+        if known is None:
+            answer, refused = first_valid(draw(prompt + header + "\n", 3, first, last), header, first, last)
             counts["invalid_answers"] += refused
-            if answer and not copy:
-                break
+        else:
+            fresh, known_again, answer = [], [], ""
+            for turn in range(ROUNDS):
+                bare = bool(turn) and not fresh and alone is not None
+                counts["asked_without_the_channel_before"] += bare
+                new, old, refused = sort_answers(draw((alone if bare else prompt) + header + "\n", DRAWS, first, last),
+                                                 header, first, last, known)
+                counts["invalid_answers"] += refused
+                fresh += new
+                known_again += old
+                answer = closest(fresh, notes)
+                if answer and not far(len(played(answer)), notes):
+                    break
+            counts["known_phrases_kept"] += not answer and bool(known_again)
+            answer = answer or closest(known_again, notes)
+            if answer and notes is not None:
+                counts["notes_asked"] += notes
+                counts["notes_written"] += len(played(answer))
+                counts["far_from_the_notes_asked"] += far(len(played(answer)), notes)
         counts["written_by_the_model"] += 1
         counts["left_empty"] += not answer
-        counts["known_phrases_kept"] += bool(known) and bool(answer) and played(answer) in known
         heard = melody(answer, first) if known_blocks is not None else None
         counts["compared_channels"] += heard is not None
         counts["copies_of_training_channels"] += heard is not None and heard in known_blocks
@@ -289,6 +335,9 @@ def main() -> int:
                     if origin["kind"] == "moved" and (channel, origin["from"]) in answers:
                         lines[channel] = moved(answers[channel, origin["from"]][index], origin["semitones"])
                         counts["moved"] += 1
+                    elif plans.notes_in(origin, first, last) == 0:   # the phrase plays in other rows of the pattern
+                        lines[channel] = ""
+                        counts["silent"] += 1
                     else:
                         to_write.append(channel)
             blocks: dict[int, str] = {}
@@ -305,16 +354,21 @@ def main() -> int:
                 lay(channel, lines[channel])
             for channel in to_write:
                 header = f"ch{channel + 1}:" + "".join(f" {label}" for label in wanted[channel])
-                prompt, known = usual, None
+                prompt, known, notes, alone = usual, None, None, None
+                laid = "".join(blocks[done] + "\n" for done in blocks)
                 if plan:
                     number = column[channel]
                     origin = origins[channel][number - 1]
+                    notes = plans.notes_in(origin, first, last)
                     known = {played(answers[key][index]) for key in answers
                              if key[0] == channel and home[key] != pattern}
+                    shown = before
                     if origin["kind"] in ("like", "rhythm") and (channel, origin["from"]) in answers:
                         shown = texts[home[channel, origin["from"]]][index]   # the window of the phrase to vary
                         prompt = head + f"before {shown[0]}\n{shown[1]}now {line}\n"
-                lay(channel, ask(prompt + "".join(blocks[done] + "\n" for done in blocks), header, first, last, known))
+                    if shown is not None and without(shown[1], channel) != shown[1]:
+                        alone = head + f"before {shown[0]}\n{without(shown[1], channel)}now {line}\n" + laid
+                lay(channel, ask(prompt + laid, header, first, last, known, notes, alone))
             for channel in range(channels):
                 counts["channel_windows"] += 1
                 for key, value in phrases.write_block(module, pattern, channel, parsed[channel], slots, bases).items():
@@ -346,13 +400,18 @@ def main() -> int:
         asked = "\n".join(f"ch{channel + 1:<2} {' '.join(layout[channel]):16}"
                           + "".join(f"{number if number else '-':>4}" for number in grid[channel])
                           for channel in range(channels))
-        written_grid = plans.plan(phrases.song(module))["grid"]
+        result = plans.plan(phrases.song(module))
         followed = {"id": plan["id"], "plan_row_of_each_channel": [row + 1 for row in followed_rows],
                     "cells": plans.counts({"grid": grid, "phrases": origins}),
-                    "followed": round(plans.followed(grid, written_grid), 3)}
+                    "followed": round(plans.followed(grid, result["grid"]), 3),
+                    "notes_asked_at_each_order": plans.energy({"grid": grid, "phrases": origins}),
+                    "notes_written_at_each_order": plans.energy(result)}
         (args.output / f"{name}.plan.txt").write_text(
             f"plan {plan['id']}: {len(orders)} orders, {args.patterns} patterns\norders "
-            + " ".join(str(order) for order in orders) + f"\n{asked}\n", encoding="utf-8", newline="\n")
+            + " ".join(str(order) for order in orders) + f"\n{asked}\n"
+            + "".join(f"{label:20}" + "".join(f"{count:>4}" for count in followed[key]) + "\n" for label, key in
+                      (("notes asked", "notes_asked_at_each_order"), ("notes written", "notes_written_at_each_order"))),
+            encoding="utf-8", newline="\n")
     summary = {"song": name, "format": args.format, "channels": channels, "layout": wanted,
                "patterns": args.patterns, "orders": len(orders), "plan": followed,
                "rows": args.rows, "speed": args.speed, "bpm": args.bpm,

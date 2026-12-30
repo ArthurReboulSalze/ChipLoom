@@ -39,8 +39,13 @@ too low stops the run on its largest batch (the state is saved): the largest bat
    channel plays at every order, as numbers (`tracker4agents/plans.py`). `write.py --plans PLANS.jsonl` then draws one
    plan per song and follows it: the program lays the silences, copies the phrases that come back and transposes the
    moved ones, and the model writes only the phrases that are new. The songs are built like real ones, each on
-   another plan. The reserve holds no note and no file name, but each line describes one of your songs: keep it on your
-   machine, like the dataset. Needs no retraining; `summary.json` says how far the written song follows its plan.
+   another plan. A plan also keeps how many notes each phrase starts in every bar of 16 rows: of six answers of the
+   model, the writer keeps one that plays no phrase the channel already has and starts the number of notes closest
+   to that, so the song is thin and full where the real one is. When every answer plays a known phrase, the model
+   is asked again with the channel silent in the window before. The reserve holds no note and no file name, but
+   each line describes one of your songs: keep it on your machine, like the dataset. Needs no retraining;
+   `summary.json` says how far the written song follows its plan and the notes asked and written at each order.
+   A reserve built before 30 December 2026 has no note counts: build it again.
 
 ## Several nights
 

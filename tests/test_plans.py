@@ -44,15 +44,25 @@ class PlanTests(unittest.TestCase):
     def test_a_plan_numbers_the_phrases_of_each_channel_and_says_where_they_come_from(self):
         plan = plans.plan(phrases.song(built()))
         self.assertEqual(plan["grid"], [[1, 2, 1, 3, 4], [1, 1, 1, 2, 0], [0, 1, 0, 0, 0], [0, 0, 0, 0, 0]])
-        self.assertEqual(plan["phrases"][0], [{"kind": "new"}, {"kind": "moved", "from": 1, "semitones": 2},
-                                              {"kind": "like", "from": 1}, {"kind": "new"}])
-        self.assertEqual(plan["phrases"][1], [{"kind": "new"}, {"kind": "rhythm", "from": 1}])
+        early = {"notes": [4, 0, 0, 0]}
+        self.assertEqual(plan["phrases"][0], [{"kind": "new"} | early, {"kind": "moved", "from": 1, "semitones": 2} | early,
+                                              {"kind": "like", "from": 1} | early, {"kind": "new", "notes": [2, 0, 1, 0]}])
+        steady = {"notes": [2, 2, 2, 2]}
+        self.assertEqual(plan["phrases"][1], [{"kind": "new"} | steady, {"kind": "rhythm", "from": 1} | steady])
         self.assertEqual(plan["patterns"], [0, 1, 0, 2, 3])
         self.assertEqual((plan["channels"], plan["orders"], plan["rows"]), (4, 5, 64))
         self.assertEqual(plan["roles"][0], "lead")
         self.assertIn(plan["roles"][1], plans.FAMILIES[0])
         self.assertIsNone(plan["roles"][3])
         self.assertEqual(plans.counts(plan), {"rest": 10, "again": 3, "new": 4, "moved": 1, "like": 1, "rhythm": 1})
+
+    def test_a_phrase_keeps_the_notes_of_each_bar_and_the_plan_the_notes_of_each_order(self):
+        plan = plans.plan(phrases.song(built()))
+        new = plan["phrases"][0][3]
+        self.assertEqual([plans.notes_in(new, first, last) for first, last in ((0, 31), (32, 63), (0, 63), (16, 31))],
+                         [2, 1, 3, 0])
+        self.assertIsNone(plans.notes_in({"kind": "new"}, 0, 31))        # a plan read before phrases kept their notes
+        self.assertEqual(plans.energy(plan), [12, 13, 12, 12, 3])
 
     def test_a_plan_holds_numbers_only(self):
         module = built()

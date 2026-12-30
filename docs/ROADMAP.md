@@ -88,7 +88,11 @@ the owner listen and choose. It never composes on its own, and the core never de
   new one in 20% and derives one from an earlier phrase in 15%; new material comes mostly early in the song.
   `plans.py` reads that construction as a plan (the phrase of each channel at each order), and among 380
   four-channel songs no two plans are alike over their first six orders. `write.py --plans` draws one plan per
-  song and follows it: the program lays what comes back, the model writes what is new. To be judged by ear.
+  song and follows it: the program lays what comes back, the model writes what is new. To the owner's ear the
+  first song was better built but its notes were long and without rhythm, and one song in three still looped.
+  Since 30 December a plan keeps the notes each phrase starts in every bar, the writer keeps the answer closest
+  to them, and a model that plays a known phrase again is asked once more without that channel in the window
+  before.
   A second step, only if the first one helps and the owner agrees (about 20 hours of training): put the place in
   the song and the plan in the training text, and let the model learn to write plans itself.
 - **Step 3, use.** "Propose four basses for these rows" from a window of a project: every phrase passes
